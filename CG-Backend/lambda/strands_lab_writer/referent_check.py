@@ -2679,6 +2679,8 @@ _CANTIDADES_ESTRUCTURALES = frozenset(
         "estrategia", "fuente", "propuesta", "correo", "slide", "conjunto",
         "estructura", "repositorio", "salida", "red", "dashboard", "experiencia",
         "warehouse", "incidente", "usuario", "ciclo", "flujo", "keyword",
+        "plugin", "conector", "conectore", "connector", "diapositiva", "panel",
+        "menu", "copilot", "extension", "extensione", "agent",
     }
 )
 # Una cantidad dentro de una **instrucción** no describe el escenario: «documenta
@@ -3129,6 +3131,11 @@ _PRODUCTOS = frozenset({
     "redis", "postgres", "postgresql", "mysql", "mongodb", "nginx", "apache",
     "api", "url", "http", "https", "json", "yaml", "csv", "html", "css", "gui",
     "cli", "cpu", "ram", "iso", "nat", "sku", "ide", "pdf", "xml",
+    "platform", "toolkit", "graph", "plugin", "plugins", "connector", "connectors",
+    "conector", "conectores", "extension", "extensions", "agent", "agents",
+    "agente", "agentes", "declarative", "message", "chat", "pane", "panel",
+    "ribbon", "prompt", "prompts", "tenant", "admin", "portal", "app", "apps",
+    "automate", "dataverse", "bot", "bots", "skill", "skills", "workflow",
 })
 _NO_ENTIDAD = frozenset({
     "salida esperada", "nivel bloom", "expected output", "learning objectives",
@@ -3362,7 +3369,7 @@ def _nombre_valido(nombre: str, rol: str, una_palabra_estricta: bool) -> bool:
     ]
     if not significativos:
         return False
-    if _es_producto(significativos):
+    if _es_producto(significativos) or _es_interfaz(nombre):
         return False
     if len(significativos) == 1:
         token = significativos[0]
@@ -3577,6 +3584,40 @@ def _aparece(texto_norm: str, nombre: str) -> bool:
     return re.search(r"(?<![a-z0-9])" + re.escape(frase) + r"(?![a-z0-9])", texto_norm) is not None
 
 
+_UI_RE = re.compile(
+    r"(?i)\b(panel|pane|bot[oó]n|button|men[uú]|menu|pesta[nñ]a|ribbon|cinta)\b"
+)
+
+
+def _es_interfaz(nombre: str) -> bool:
+    """A control name (panel, button, menu) is not a company or a country."""
+    return bool(_UI_RE.search(nombre or ""))
+
+
+def _derivado_de_anclaje(candidato: str, esperado: str) -> bool:
+    """A fictitious file whose name is built from the syllabus entity.
+
+    ``CIBEST_CAPITAL_fondos.xlsx`` is the same organization, not a swap.
+    ``Northstar_Digital.xlsx`` is not derived from CIBEST CAPITAL.
+    """
+    bruto = candidato or ""
+    if not (_FICHERO_RE.search(bruto) or "_" in bruto):
+        return False
+    base = re.sub(r"\.[A-Za-z0-9]{1,8}$", "", bruto)
+    esperado_norm = normalizar(esperado)
+    base_norm = normalizar(base)
+    if not esperado_norm or not base_norm:
+        return False
+    if esperado_norm in base_norm:
+        return True
+    distintivos = [
+        token for token in esperado_norm.split()
+        if len(token) > 3 and token not in _CONECTORES_NOMBRE
+    ]
+    presentes = set(base_norm.split())
+    return bool(distintivos) and any(token in presentes for token in distintivos)
+
+
 def _sustitutos(prosa: str, entidad: dict) -> list[tuple[str, int]]:
     """A different proper name filling the same role. Products do not count."""
     rol = entidad["rol"]
@@ -3586,6 +3627,12 @@ def _sustitutos(prosa: str, entidad: dict) -> list[tuple[str, int]]:
     def guardar(nombre: str, inicio: int, rol_hallado: str) -> None:
         nombre = _recortar_nombre(nombre)
         if not nombre or normalizar(nombre) == normalizar(entidad["nombre"]):
+            return
+        if _es_producto(nombre.split()) or _es_interfaz(nombre):
+            return
+        if normalizar(entidad["nombre"]) and normalizar(entidad["nombre"]) in normalizar(nombre):
+            return
+        if _derivado_de_anclaje(nombre, entidad["nombre"]):
             return
         if rol == "lugar" and rol_hallado != "lugar":
             return
@@ -3845,6 +3892,121 @@ def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = Tru
                 )
             texto = texto.rstrip() + nota
     return texto
+
+
+_ENCABEZADO_ESCENARIO_RE = re.compile(
+    r"(?im)^(#{1,3}\s+.*(?:descripci[oó]n general|escenario|introducci[oó]n|"
+    r"scenario|overview|contexto).*)$"
+)
+
+
+def _mencion_legible(texto: str, nombre: str) -> bool:
+    """The readable name, not only a filename built from it."""
+    sin_ficheros = _FICHERO_RE.sub(" ", texto or "")
+    return _aparece(normalizar(sin_ficheros), nombre)
+
+
+def inyectar_organizacion_y_pais(
+    markdown: str,
+    temario: str = "",
+    plan_texto: str = "",
+    en_espanol: bool = True,
+) -> tuple:
+    """Put a missing syllabus or plan organization and country into the intro.
+
+    ``ORG_NAME_INJECT=0`` leaves the guide. A failure returns the original
+    text and one low warning. This does not replace a different company or
+    country; that swap stays an A2e finding.
+    """
+    texto = markdown or ""
+    if os.environ.get("ORG_NAME_INJECT", "1") == "0":
+        return texto, []
+    try:
+        anclajes = extraer_anclajes("\n".join(parte for parte in (temario, plan_texto) if parte))
+    except Exception:
+        return texto, [_aviso_de_inyeccion()]
+    organizaciones = []
+    lugares = []
+    for entidad in anclajes.get("entidades") or []:
+        nombre = str(entidad.get("nombre") or "").strip()
+        rol = entidad.get("rol")
+        if not nombre or _mencion_legible(texto, nombre):
+            continue
+        # A different company or country is a real swap. Leave it for A2e
+        # instead of writing the syllabus name beside it and hiding the finding.
+        if _sustitutos(texto, entidad):
+            continue
+        if rol == "organizacion" and nombre not in organizaciones:
+            organizaciones.append(nombre)
+        elif rol == "lugar" and nombre not in lugares:
+            lugares.append(nombre)
+    org = organizaciones[0] if organizaciones else ""
+    lugar = lugares[0] if lugares else ""
+    if not org and not lugar:
+        return texto, []
+    if en_espanol:
+        if org and lugar:
+            frase = (
+                f"El escenario de esta práctica es {org}, en {lugar}. "
+                f"/ This practice scenario is {org}, in {lugar}."
+            )
+        elif org:
+            frase = (
+                f"El escenario de esta práctica es {org}. "
+                f"/ This practice scenario is {org}."
+            )
+        else:
+            frase = (
+                f"El escenario de esta práctica se sitúa en {lugar}. "
+                f"/ This practice scenario is set in {lugar}."
+            )
+    else:
+        if org and lugar:
+            frase = (
+                f"This practice scenario is {org}, in {lugar}. "
+                f"/ El escenario de esta práctica es {org}, en {lugar}."
+            )
+        elif org:
+            frase = (
+                f"This practice scenario is {org}. "
+                f"/ El escenario de esta práctica es {org}."
+            )
+        else:
+            frase = (
+                f"This practice scenario is set in {lugar}. "
+                f"/ El escenario de esta práctica se sitúa en {lugar}."
+            )
+    nuevo, insertado = _insertar_en_escenario(texto, frase)
+    if not insertado:
+        return texto, [_aviso_de_inyeccion()]
+    return nuevo, []
+
+
+def _aviso_de_inyeccion() -> dict:
+    return {
+        "verificacion": "A2e",
+        "confianza": "baja",
+        "valor": (
+            "No se pudo insertar la organización o el país del temario en el escenario. / "
+            "Could not insert the syllabus organization or country into the scenario."
+        ),
+        "tipo": "entidad",
+        "detalle": "omision",
+    }
+
+
+def _insertar_en_escenario(texto: str, frase: str) -> tuple:
+    if not (texto or "").strip():
+        return texto, False
+    encabezado = _ENCABEZADO_ESCENARIO_RE.search(texto)
+    if encabezado:
+        fin = encabezado.end()
+        return texto[:fin] + "\n\n" + frase + "\n" + texto[fin:], True
+    titulo = re.search(r"(?m)^#{1,3}\s+.+$", texto)
+    if titulo:
+        fin = titulo.end()
+        return texto[:fin] + "\n\n" + frase + "\n" + texto[fin:], True
+    return frase + "\n\n" + texto, True
 
 
 def reparar_requisitos_contra_temario(markdown: str, temario: str) -> str:

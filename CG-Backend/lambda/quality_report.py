@@ -164,6 +164,39 @@ def _sumar_ratio(nodo, acum: dict, vistos: set) -> None:
                 _sumar_ratio(item, acum, vistos)
 
 
+def _sumar_tokens(nodo, acum: dict, vistos: set) -> None:
+    if id(nodo) in vistos:
+        return
+    vistos.add(id(nodo))
+    if isinstance(nodo, dict):
+        cuentas = nodo.get("template_token_counts")
+        if isinstance(cuentas, dict) and ("filled" in cuentas or "neutralized" in cuentas):
+            acum["filled"] += int(cuentas.get("filled") or 0)
+            acum["neutralized"] += int(cuentas.get("neutralized") or 0)
+        for valor in nodo.values():
+            if isinstance(valor, (dict, list)):
+                _sumar_tokens(valor, acum, vistos)
+    elif isinstance(nodo, list):
+        for item in nodo:
+            if isinstance(item, (dict, list)):
+                _sumar_tokens(item, acum, vistos)
+
+
+def _tokens_del_evento(datos: dict) -> dict:
+    acum = {"filled": 0, "neutralized": 0}
+    _sumar_tokens(datos, acum, set())
+    rellenos = acum["filled"]
+    neutralizados = acum["neutralized"]
+    return {
+        "filled": rellenos,
+        "neutralized": neutralizados,
+        "label": (
+            f"{rellenos} rellenos, {neutralizados} neutralizados. / "
+            f"{rellenos} filled, {neutralizados} neutralized."
+        ),
+    }
+
+
 def _ratio_del_evento(datos: dict) -> dict:
     acum = {"theory": 0, "demo": 0}
     _sumar_ratio(datos, acum, set())
@@ -255,6 +288,17 @@ def construir_informe_de_calidad(event: dict) -> dict:
     if isinstance(models, dict):
         models = [models]
 
+    cuentas_tokens = _tokens_del_evento(datos)
+    if cuentas_tokens["neutralized"]:
+        issues.append(
+            {
+                "step": "template_tokens",
+                "error": cuentas_tokens["label"],
+                "severity": "warning",
+                "deliverable": "",
+            }
+        )
+
     entregado = event.get("status", "success") != "failed"
     return {
         "project_folder": datos.get("project_folder") or event.get("project_folder") or "",
@@ -265,6 +309,7 @@ def construir_informe_de_calidad(event: dict) -> dict:
         "models_used": models,
         "missing_deliverables": entregables_ausentes(issues, datos),
         "theory_demo_ratio": _ratio_del_evento(datos),
+        "template_token_counts": cuentas_tokens,
         "resume": {
             "lab_ids_to_regenerate": failed,
             "LAB_SKIP_IF_EXISTS": "true",

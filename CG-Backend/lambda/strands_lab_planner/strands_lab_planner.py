@@ -775,6 +775,7 @@ def generate_lab_master_plan(
     course_level = course_info.get('level', 'intermediate')
     prerequisites = course_info.get('prerequisites', [])
     audience_profile = resolve_audience_profile(course_info)
+    generate_lab_master_plan.ultimos_prompts = []
     
     # For large courses, process labs in batches to avoid token limits and timeouts
     num_batches = (len(labs) + batch_size - 1) // batch_size
@@ -915,6 +916,7 @@ Return JSON with:
 
 BE SPECIFIC. Include all {len(batch_labs)} labs. Return ONLY JSON.
 """
+        generate_lab_master_plan.ultimos_prompts.append(prompt)
 
         batch_plan = None
         for attempt in range(BATCH_MAX_ATTEMPTS):
@@ -1786,6 +1788,26 @@ def lambda_handler(event, context):
             project_folder=project_folder,
             master_plan=master_plan
         )
+        try:
+            if os.environ.get("PROMPT_MANIFEST", "1") != "0":
+                from golden_lab_example import construir_manifiesto_prompt
+
+                prompts = getattr(generate_lab_master_plan, "ultimos_prompts", None) or []
+                manifiesto = construir_manifiesto_prompt(
+                    prompts[-1] if prompts else "",
+                    rol="planner",
+                    course_info=course_info,
+                    audience=resolve_audience_profile(course_info),
+                )
+                if manifiesto:
+                    s3_client.put_object(
+                        Bucket=course_bucket,
+                        Key=f"{project_folder}/labguide/planner-prompt-manifest.json",
+                        Body=json.dumps(manifiesto, ensure_ascii=False, indent=2).encode("utf-8"),
+                        ContentType="application/json",
+                    )
+        except Exception as manifiesto_exc:
+            print(f"⚠️  No se pudo guardar el manifiesto del planner: {manifiesto_exc}")
         
         print(f"\n{'='*70}")
         if puerta["quality_status"] == "needs_review":

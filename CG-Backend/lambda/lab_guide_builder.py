@@ -9,6 +9,8 @@ import boto3
 from datetime import datetime
 from botocore.exceptions import ClientError
 
+from template_tokens import sanear_markdown
+
 def lambda_handler(event, context):
     """
     Lambda handler for building a complete Lab Guide Book from generated lab content.
@@ -236,6 +238,12 @@ This lab guide was automatically generated to accompany the course material. It 
 
         full_book_content += stats_content
 
+        cuentas_tokens = {"filled": 0, "neutralized": 0, "placeholders": []}
+        try:
+            full_book_content, cuentas_tokens = sanear_markdown(full_book_content)
+        except Exception as token_exc:
+            print(f"Lab guide token pass skipped: {token_exc}")
+
         # Save to S3
         book_filename = f"{project_folder}/book/{book_title.replace(' ', '_')}_LabGuide_complete.md"
         print(f"Saving lab guide book to: {book_filename}")
@@ -314,7 +322,8 @@ This lab guide was automatically generated to accompany the course material. It 
                 "lab_count": len(all_labs),
                 "total_words": total_words,
                 "estimated_time": total_duration
-            })
+            }),
+            "template_token_counts": cuentas_tokens
         }
 
     except Exception as e:

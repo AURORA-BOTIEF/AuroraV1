@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import re
 import unicodedata
 from collections import Counter
@@ -654,6 +655,49 @@ def finalizar_tokens(
         "neutralized": len(pendientes),
     }
     return doc_listo, html_listo
+
+
+def _urls_de_catalogo() -> set:
+    permitidas = set()
+    for producto in _PRODUCTOS:
+        for clave in ("url", "download", "support"):
+            if producto.get(clave):
+                permitidas.add(producto[clave])
+    return permitidas
+
+
+def sanear_markdown(
+    texto: str,
+    course_meta: Optional[dict] = None,
+    plan: Optional[dict] = None,
+    labs: Optional[dict] = None,
+) -> tuple:
+    """Fill lab Markdown tokens from allowlisted official URLs, then neutralize.
+
+    ``LAB_TOKEN_REPAIR=0`` leaves the text. A failure returns the original
+    text and an error flag so the lab is still saved.
+    """
+    original = texto or ""
+    vacio = {"filled": 0, "neutralized": 0, "placeholders": []}
+    if os.environ.get("LAB_TOKEN_REPAIR", "1") == "0":
+        return original, vacio
+    try:
+        catalogo = construir_catalogo(course_meta or {}, plan or {}, labs or {})
+        permitidas = _urls_de_catalogo()
+        if catalogo.get("official_url") not in permitidas:
+            catalogo["official_url"] = ""
+        catalogo["repo_url"] = ""
+        for ficha in (catalogo.get("software") or {}).values():
+            if isinstance(ficha, dict) and ficha.get("source") not in permitidas:
+                ficha["source"] = ""
+        nuevo, sin_relleno, rellenos = reemplazar_texto(original, catalogo)
+        return nuevo, {
+            "filled": len(rellenos),
+            "neutralized": len(sin_relleno),
+            "placeholders": list(sin_relleno),
+        }
+    except Exception:
+        return original, {**vacio, "error": True}
 
 
 def sanear_plan_maestro(

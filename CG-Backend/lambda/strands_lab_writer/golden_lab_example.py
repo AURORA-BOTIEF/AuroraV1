@@ -7,8 +7,10 @@ specified technical practice (duration + declared outline contract + technologie
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 from typing import Any, Dict, Tuple
 
 # Stable marker for unit tests (also appears in the prompt header).
@@ -210,6 +212,50 @@ def build_planner_golden_section(course_info=None) -> str:
         "y comprobación). No copie sus ficheros, nombres de equipo, usuarios, rutas ni comandos.\n\n"
         f"{slice_md}\n"
     )
+
+
+_SECRETO_RE = re.compile(
+    r"(?i)(api[_-]?key\s*[:=]|secret\s*[:=]|password\s*[:=]|bearer\s+[a-z0-9]|akia[0-9a-z]{8}|BEGIN (?:RSA |OPENSSH )?PRIVATE)"
+)
+_SLICE_ID = {"cli": "lpi010", "cloud": "cloud-console", "m365": "m365-copilot"}
+
+
+def construir_manifiesto_prompt(
+    texto: str,
+    *,
+    rol: str,
+    course_info=None,
+    audience=None,
+    lab_id: str = "",
+) -> dict:
+    """Evidence of the prompt that was sent. ``PROMPT_MANIFEST=0`` returns nothing.
+
+    The stored text is truncated and dropped when it looks like a secret.
+    """
+    if os.environ.get("PROMPT_MANIFEST", "1") == "0":
+        return {}
+    cuerpo = texto or ""
+    secreto = bool(_SECRETO_RE.search(cuerpo))
+    tipo = tipo_de_ejemplo(course_info)
+    perfil = audience or {}
+    guardado = "" if secreto else cuerpo[:20000]
+    return {
+        "role": rol,
+        "lab_id": lab_id or "",
+        "golden_slice_id": _SLICE_ID.get(tipo, tipo),
+        "lpi010_marker": GOLDEN_LAB_SECTION_MARKER in cuerpo,
+        "course_type": tipo,
+        "audience": {
+            "profile": perfil.get("profile") or "",
+            "is_copilot_productivity": bool(perfil.get("is_copilot_productivity")),
+            "is_short_course": bool(perfil.get("is_short_course")),
+            "is_business_course": bool(perfil.get("is_business_course")),
+        },
+        "prompt_chars": len(cuerpo),
+        "prompt_included": bool(guardado),
+        "prompt_sha256": hashlib.sha256(guardado.encode("utf-8")).hexdigest() if guardado else "",
+        "prompt": guardado,
+    }
 
 
 def reparar_copia_del_ejemplo(plan, course_info=None) -> Tuple[Any, list]:

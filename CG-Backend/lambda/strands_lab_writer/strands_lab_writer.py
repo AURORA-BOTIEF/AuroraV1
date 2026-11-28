@@ -32,11 +32,13 @@ from copilot_currency import (
 )
 from manual_context import select_manual_context, flatten_to_text
 from audience_adaptation import adjust_presupuesto, writer_audience_block
-from golden_lab_example import build_golden_lab_prompt_section
+from golden_lab_example import build_golden_lab_prompt_section, construir_manifiesto_prompt
+from template_tokens import sanear_markdown
 from referent_check import (
     auditar_laboratorio,
     duracion_declarada,
     entorno_de_peticion,
+    inyectar_organizacion_y_pais,
     mensaje_de_correccion,
     presupuesto_de_duracion,
     referencias_a_labs_posteriores,
@@ -1222,7 +1224,8 @@ CRITICAL FORMATTING RULES
 
 Return ONLY the Markdown content following this schema exactly, no additional commentary.
 """
-    
+    generate_lab_guide.ultimo_prompt = prompt
+
     try:
         if model_provider == "openai":
             secret_data = get_secret("aurora/openai-api-key")
@@ -2428,7 +2431,7 @@ LAB_ID: [next_lab_id]
 IMPORTANT: Use the delimiter format exactly as shown. Do NOT use JSON format.
 Generate ALL {len(lab_plans)} labs now:
 """
-    
+    generate_all_labs_batch.ultimo_prompt = prompt
     try:
         if model_provider == "openai":
             secret_data = get_secret("aurora/openai-api-key")
@@ -2902,6 +2905,7 @@ def lambda_handler(event, context):
         # both GPT-5 and Bedrock handle single-lab requests reliably
         # GPT-5 sometimes skips labs in multi-lab requests
         labs_markdown = {}
+        manifiestos_prompt: Dict[str, str] = {}
         models_used: Dict[str, str] = {}
         placeholders: List[dict] = []
         failed_lab_ids: List[str] = []
@@ -2970,6 +2974,9 @@ def lambda_handler(event, context):
                         lesson_content=lesson_content,
                         previous_lab_context=previous_lab_context
                     )
+                    manifiestos_prompt[lab_id] = getattr(
+                        generate_all_labs_batch, "ultimo_prompt", ""
+                    ) or ""
                     if lab_id in batch_results and (batch_results[lab_id] or "").strip():
                         raw_guide = batch_results[lab_id]
                         # Run automated verification & refinement pass
@@ -3028,6 +3035,30 @@ def lambda_handler(event, context):
                             otro: salidas_por_lab.get(otro) or []
                             for otro in orden_labs[posicion + 1:]
                         }
+
+                        try:
+                            verified_guide, avisos_org = inyectar_organizacion_y_pais(
+                                verified_guide,
+                                outline_reference_text or "",
+                                referential_plan_text or "",
+                                en_espanol=str(course_language).startswith("es"),
+                            )
+                        except Exception as inyeccion_exc:
+                            print(
+                                f"  ⚠️  No se pudo insertar la organización en {lab_id}: "
+                                f"{inyeccion_exc}"
+                            )
+                            avisos_org = [
+                                {
+                                    "verificacion": "A2e",
+                                    "confianza": "baja",
+                                    "valor": (
+                                        "No se pudo insertar la organización o el país del temario "
+                                        "en el escenario. / Could not insert the syllabus "
+                                        "organization or country into the scenario."
+                                    ),
+                                }
+                            ]
 
                         def _auditar(guia: str) -> dict:
                             return auditar_laboratorio(
@@ -3128,6 +3159,8 @@ def lambda_handler(event, context):
                                 referential_report = _auditar(verified_guide)
                                 altas = _altas(referential_report)
                                 print(f"  📎 Anexo de datos ficticios añadido a {lab_id}")
+                        if avisos_org:
+                            referential_report.setdefault("violaciones", []).extend(avisos_org)
                         referential_reports[lab_id] = referential_report
                         print(
                             f"  🔎 Integridad referencial y duración de {lab_id}: "
@@ -3339,6 +3372,8 @@ def lambda_handler(event, context):
         
         # Step 3: Save each lab guide to S3
         lab_guide_keys = []
+        tokens_rellenos = 0
+        tokens_neutralizados = []
         print(f"\n💾 Saving {len(labs_markdown)} lab guides to S3...")
         
         for lab_plan in lab_plans:
@@ -3350,6 +3385,30 @@ def lambda_handler(event, context):
                 print(f"  ⚠️  Lab {lab_id} not found in generated content, skipping")
                 continue
             
+            try:
+                meta_curso = dict(master_plan.get("metadata") or {})
+                if not meta_curso.get("title"):
+                    meta_curso["title"] = meta_curso.get("course_title") or ""
+                saneado, resumen_tokens = sanear_markdown(
+                    labs_markdown[lab_id],
+                    course_meta=meta_curso,
+                    plan=master_plan,
+                    labs={lab_id: labs_markdown[lab_id]},
+                )
+                labs_markdown[lab_id] = saneado
+                tokens_rellenos += int(resumen_tokens.get("filled") or 0)
+                tokens_neutralizados.extend(resumen_tokens.get("placeholders") or [])
+                if resumen_tokens.get("error"):
+                    labs_quality_warnings.setdefault(lab_id, []).append({
+                        "verificacion": "tokens",
+                        "confianza": "baja",
+                        "valor": (
+                            "No se pudo neutralizar los tokens de la guía. / "
+                            "Could not neutralize the lab guide tokens."
+                        ),
+                    })
+            except Exception as token_exc:
+                print(f"  ⚠️  Tokens de {lab_id} sin sanear: {token_exc}")
             lab_key = _guardar_guia_con_reintento(
                 course_bucket, project_folder, lab_id, lab_title, labs_markdown[lab_id]
             )
@@ -3374,6 +3433,40 @@ def lambda_handler(event, context):
                 f"The course continues; failed ids: {failed_lab_ids}"
             )
 
+        cuentas_tokens = {
+            "filled": tokens_rellenos,
+            "neutralized": len(tokens_neutralizados),
+            "placeholders": tokens_neutralizados[:40],
+            "label": (
+                f"{tokens_rellenos} rellenos, {len(tokens_neutralizados)} neutralizados. / "
+                f"{tokens_rellenos} filled, {len(tokens_neutralizados)} neutralized."
+            ),
+        }
+        try:
+            if os.environ.get("PROMPT_MANIFEST", "1") != "0":
+                audiencia = (master_plan.get("metadata") or {}).get("audience_profile") or {}
+                for lab_id, texto_prompt in manifiestos_prompt.items():
+                    meta = master_plan.get("metadata") or {}
+                    manifiesto = construir_manifiesto_prompt(
+                        texto_prompt,
+                        rol="writer",
+                        course_info={
+                            "title": meta.get("course_title") or "",
+                            "language": meta.get("course_language") or "",
+                        },
+                        audience=audiencia,
+                        lab_id=lab_id,
+                    )
+                    if not manifiesto:
+                        continue
+                    s3_client.put_object(
+                        Bucket=course_bucket,
+                        Key=f"{project_folder}/labguide/prompt-manifest-{lab_id}.json",
+                        Body=json.dumps(manifiesto, ensure_ascii=False, indent=2).encode("utf-8"),
+                        ContentType="application/json",
+                    )
+        except Exception as manifiesto_exc:
+            print(f"⚠️  No se pudo guardar el manifiesto del writer: {manifiesto_exc}")
         guardar_informe_referencial(course_bucket, project_folder, referential_reports)
         guardar_informe_moneda(course_bucket, project_folder, currency_reports)
 
@@ -3427,6 +3520,7 @@ def lambda_handler(event, context):
             'placeholders': placeholders,
             'failed_lab_ids': failed_lab_ids,
             'models_used': models_used,
+            'template_token_counts': cuentas_tokens,
         }
     
     except KeyError as e:

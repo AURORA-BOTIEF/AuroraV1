@@ -447,6 +447,44 @@ def test_el_ejemplo_dorado_depende_del_tipo_y_no_se_copia():
         os.environ.pop("GOLDEN_ANTI_COPY", None)
 
 
+def test_el_manifiesto_del_prompt_guarda_el_corte_y_no_un_secreto():
+    modulo = _cargar(
+        "golden_lab_manifest",
+        os.path.join(_AQUI, "lambda", "strands_lab_writer", "golden_lab_example.py"),
+    )
+    os.environ.pop("PROMPT_MANIFEST", None)
+    texto = (
+        modulo.GOLDEN_LAB_SECTION_MARKER
+        + "\nUse the slice.\napi_key=super-secret\n"
+    )
+    secreto = modulo.construir_manifiesto_prompt(
+        texto,
+        rol="planner",
+        course_info={"title": "Microsoft 365 Copilot"},
+        audience={"profile": "copilot_productivity", "is_copilot_productivity": True},
+    )
+    assert secreto["golden_slice_id"] == "m365-copilot"
+    assert secreto["lpi010_marker"] is True
+    assert secreto["course_type"] == "m365"
+    assert secreto["prompt_included"] is False
+    assert "super-secret" not in json.dumps(secreto)
+    limpio = modulo.construir_manifiesto_prompt(
+        modulo.build_planner_golden_section({"title": "Linux Essentials"}),
+        rol="planner",
+        course_info={"title": "Linux Essentials"},
+        audience={"profile": "standard"},
+    )
+    assert limpio["golden_slice_id"] == "lpi010"
+    assert limpio["lpi010_marker"] is True
+    assert limpio["prompt_included"] is True
+    assert "informe.txt" in limpio["prompt"]
+    os.environ["PROMPT_MANIFEST"] = "0"
+    try:
+        assert modulo.construir_manifiesto_prompt("hola", rol="writer") == {}
+    finally:
+        os.environ.pop("PROMPT_MANIFEST", None)
+
+
 def test_las_copias_desplegadas_no_se_quedan_atras():
     """Siblings that share a module name must be the file each CodeUri will import."""
     _mismo_archivo(
@@ -470,6 +508,12 @@ def test_las_copias_desplegadas_no_se_quedan_atras():
     _mismo_archivo(
         os.path.join(_AQUI, "lambda", "strands_lab_writer", "fixtures", "golden_lab_lpi010_slice.md"),
         os.path.join(_AQUI, "lambda", "strands_lab_planner", "fixtures", "golden_lab_lpi010_slice.md"),
+    )
+    _mismo_archivo(
+        os.path.join(_AQUI, "lambda", "setup_guide_builder", "template_tokens.py"),
+        os.path.join(_AQUI, "lambda", "strands_lab_planner", "template_tokens.py"),
+        os.path.join(_AQUI, "lambda", "strands_lab_writer", "template_tokens.py"),
+        os.path.join(_AQUI, "lambda", "template_tokens.py"),
     )
 
 

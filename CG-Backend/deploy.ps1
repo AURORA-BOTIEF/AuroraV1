@@ -71,7 +71,11 @@ foreach ($destino in @(
     Copy-Item $fallback (Join-Path $Root $destino) -Force
 }
 Copy-Item (Join-Path $Root "lambda\quality_report.py") (Join-Path $Root "lambda\strands_notification\quality_report.py") -Force
+# template_tokens.py is canonical in setup_guide_builder. The planner, the lab
+# writer and the Lab Guide builder (CodeUri lambda/) each import their own copy.
 Copy-Item (Join-Path $Root "lambda\setup_guide_builder\template_tokens.py") (Join-Path $Root "lambda\strands_lab_planner\template_tokens.py") -Force
+Copy-Item (Join-Path $Root "lambda\setup_guide_builder\template_tokens.py") (Join-Path $Root "lambda\strands_lab_writer\template_tokens.py") -Force
+Copy-Item (Join-Path $Root "lambda\setup_guide_builder\template_tokens.py") (Join-Path $Root "lambda\template_tokens.py") -Force
 # golden_lab_example.py carries the CLI, cloud, and M365 slices plus the anti-copy repair.
 Copy-Item (Join-Path $Root "lambda\strands_lab_writer\golden_lab_example.py") (Join-Path $Root "lambda\strands_lab_planner\golden_lab_example.py") -Force
 $fixturesPlanner = Join-Path $Root "lambda\strands_lab_planner\fixtures"

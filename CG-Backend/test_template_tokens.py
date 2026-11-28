@@ -454,11 +454,59 @@ def test_el_plan_de_laboratorios_no_conserva_corchetes():
     assert saneado["template_tokens"]["placeholders"] == ["[POR CONFIRMAR]"]
 
 
+def test_el_markdown_del_lab_neutraliza_el_enlace_y_lo_que_no_se_puede_llenar():
+    os.environ.pop("LAB_TOKEN_REPAIR", None)
+    guia = (
+        "# Lab\n\n"
+        "Documentación: [ENLACE OFICIAL].\n"
+        "El dato queda [POR CONFIRMAR].\n"
+    )
+    saneado, resumen = tokens.sanear_markdown(
+        guia,
+        course_meta={"title": "Microsoft 365 Copilot para usuarios de negocio"},
+    )
+    assert "[ENLACE OFICIAL]" not in saneado
+    assert "[POR CONFIRMAR]" not in saneado
+    assert "learn.microsoft.com" in saneado
+    assert "Verificar con el instructor" in saneado
+    assert "Verify with the instructor" in saneado
+    assert resumen["filled"] == 1
+    assert resumen["neutralized"] == 1
+    os.environ["LAB_TOKEN_REPAIR"] = "0"
+    try:
+        igual, vacio = tokens.sanear_markdown(guia, course_meta={"title": "Microsoft 365 Copilot"})
+        assert igual == guia
+        assert vacio["filled"] == 0
+    finally:
+        os.environ.pop("LAB_TOKEN_REPAIR", None)
+    informe = construir_informe_de_calidad(
+        {
+            "status": "success",
+            "input": {
+                "template_token_counts": {"filled": 1, "neutralized": 2},
+                "lab_result": {"template_token_counts": {"filled": 1, "neutralized": 1}},
+            },
+        }
+    )
+    assert informe["template_token_counts"]["filled"] == 2
+    assert informe["template_token_counts"]["neutralized"] == 3
+    assert any(item["step"] == "template_tokens" for item in informe["quality_issues"])
+    assert "PPT missing" not in informe["missing_deliverables"]
+
+
 def test_las_copias_de_tokens_y_del_informe_son_identicas():
     pares = (
         (
             os.path.join(_TOKENS, "template_tokens.py"),
             os.path.join(_AQUI, "lambda", "strands_lab_planner", "template_tokens.py"),
+        ),
+        (
+            os.path.join(_TOKENS, "template_tokens.py"),
+            os.path.join(_AQUI, "lambda", "strands_lab_writer", "template_tokens.py"),
+        ),
+        (
+            os.path.join(_TOKENS, "template_tokens.py"),
+            os.path.join(_AQUI, "lambda", "template_tokens.py"),
         ),
         (
             os.path.join(_AQUI, "lambda", "quality_report.py"),

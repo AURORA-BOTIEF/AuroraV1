@@ -49,6 +49,7 @@ from referent_check import (  # noqa: E402
     auditar_requisitos,
     extraer_anclajes,
     extraer_referentes,
+    inyectar_organizacion_y_pais,
     reparar_anclajes_en_guia,
     reparar_requisitos_contra_temario,
     mensaje_de_correccion,
@@ -4155,6 +4156,72 @@ def test_b5_compara_el_sistema_con_el_temario():
     assert solo_aviso["contradicciones"] == [] or all(
         item["tipo"] != "os_temario" for item in solo_aviso["contradicciones"]
     )
+
+
+def test_a2e_un_producto_o_un_fichero_derivado_no_es_un_reemplazo():
+    """MS-4019: Power Platform and CIBEST_CAPITAL_fondos.xlsx are not a new company."""
+    lab = (
+        "## Descripción General\n"
+        "En el contexto de Power Platform, abra el panel Copilot y el archivo "
+        "`CIBEST_CAPITAL_fondos.xlsx`.\n\n"
+        "### Paso 1: Abrir\n"
+        "1. Abra el panel y confirme los seis fondos.\n"
+        "El escenario se sitúa en El Salvador. No incluya recomendaciones de inversión.\n"
+        "Entregue la Presentación ejecutiva.\n"
+    )
+    informe = auditar_laboratorio(lab, _TEMARIO_CIBEST)
+    reemplazos = [v for v in _a2e(informe) if v.get("detalle") == "reemplazo"]
+    assert reemplazos == [], reemplazos
+    assert not any(v.get("esperado") == "CIBEST CAPITAL" and v.get("detalle") == "omision" for v in _a2e(informe))
+
+
+def test_a2e_un_cambio_de_empresa_sigue_marcado():
+    lab = (
+        "## Descripción General\n"
+        "En el contexto de Northstar Digital, el escenario se sitúa en Spain.\n\n"
+        "### Paso 1: Revisar\n"
+        "1. Anote la sede. No incluya recomendaciones de inversión.\n"
+        "Entregue la Presentación ejecutiva.\n"
+    )
+    informe = auditar_laboratorio(lab, _TEMARIO_CIBEST)
+    assert any(
+        v.get("esperado") == "CIBEST CAPITAL" and v.get("detalle") == "reemplazo" and "Northstar" in v.get("obtenido", "")
+        for v in _a2e(informe)
+    )
+    assert any(v.get("esperado") == "El Salvador" and v.get("detalle") == "reemplazo" for v in _a2e(informe))
+
+
+def test_inyectar_la_organizacion_que_el_plan_tiene_y_la_guia_no():
+    """Lab 02-00-01 kept seis fondos and dropped CIBEST CAPITAL. The plan still has it."""
+    lab = (
+        "## Descripción General\n"
+        "El escenario consta de seis fondos multiactivo.\n\n"
+        "### Paso 1: Revisar\n"
+        "1. Cuente los fondos.\n"
+    )
+    plan = "En el contexto de CIBEST CAPITAL. El escenario se sitúa en El Salvador. " * 3
+    os.environ.pop("ORG_NAME_INJECT", None)
+    nuevo, avisos = inyectar_organizacion_y_pais(lab, "", plan, en_espanol=True)
+    assert "CIBEST CAPITAL" in nuevo
+    assert "El Salvador" in nuevo
+    assert "El escenario de esta práctica es CIBEST CAPITAL, en El Salvador." in nuevo
+    assert "seis fondos" in nuevo
+    assert avisos == []
+    os.environ["ORG_NAME_INJECT"] = "0"
+    try:
+        igual, vacio = inyectar_organizacion_y_pais(lab, _TEMARIO_CIBEST, plan)
+        assert igual == lab
+        assert vacio == []
+    finally:
+        os.environ.pop("ORG_NAME_INJECT", None)
+    vacio_md, fallo = inyectar_organizacion_y_pais("", _TEMARIO_CIBEST, "")
+    assert vacio_md == ""
+    assert fallo and fallo[0]["confianza"] == "baja"
+    renombrado, _avisos = inyectar_organizacion_y_pais(
+        _LAB_QUE_RENONBRA_EL_ESCENARIO, _TEMARIO_CIBEST, ""
+    )
+    assert "CIBEST CAPITAL" not in renombrado
+    assert "Northstar Digital" in renombrado
 
 
 def test_b5_senala_una_herramienta_que_el_temario_no_nombra():
