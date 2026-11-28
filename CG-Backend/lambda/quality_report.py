@@ -6,6 +6,8 @@ The course is delivered either way. This report is what the owner reads.
 from __future__ import annotations
 
 import json
+import os
+import re
 from typing import Any, Optional
 
 
@@ -182,9 +184,28 @@ def _sumar_tokens(nodo, acum: dict, vistos: set) -> None:
                 _sumar_tokens(item, acum, vistos)
 
 
+def _payload_setup(datos: dict) -> dict:
+    resultado = datos.get("setup_guide_result")
+    if not isinstance(resultado, dict):
+        return {}
+    payload = resultado.get("Payload") if isinstance(resultado.get("Payload"), dict) else resultado
+    return payload if isinstance(payload, dict) else {}
+
+
 def _tokens_del_evento(datos: dict) -> dict:
     acum = {"filled": 0, "neutralized": 0}
     _sumar_tokens(datos, acum, set())
+    # The Setup Guide stores filled/neutralized on its JSON body. The walker
+    # does not parse that string, so QA2's 10 neutralized tokens were missing.
+    # Skip them when the payload already carries template_token_counts.
+    cuerpo = _cuerpo_setup(datos)
+    payload = _payload_setup(datos)
+    ya_contados = isinstance(payload.get("template_token_counts"), dict)
+    if not ya_contados and (
+        "tokens_filled" in cuerpo or "tokens_neutralized" in cuerpo
+    ):
+        acum["filled"] += int(cuerpo.get("tokens_filled") or 0)
+        acum["neutralized"] += int(cuerpo.get("tokens_neutralized") or 0)
     rellenos = acum["filled"]
     neutralizados = acum["neutralized"]
     return {
@@ -197,12 +218,80 @@ def _tokens_del_evento(datos: dict) -> dict:
     }
 
 
+def _es_titulo_demo(titulo: str) -> bool:
+    """A syllabus title or label, not a passing mention of the word demo."""
+    texto = (titulo or "").lower().strip()
+    if not texto:
+        return False
+    if texto.startswith(("demo", "demostración", "demostracion")):
+        return True
+    return bool(re.search(r"(demo\s*:|\[demo\]|\(demo\))", texto))
+
+
+def _titulos_de_lecciones(datos: dict) -> list:
+    """Syllabus titles that survived into the execution. Prefer the flat list."""
+    planos = datos.get("all_lesson_keys")
+    if isinstance(planos, list) and planos:
+        return [
+            str(item.get("lesson_title") or item.get("title") or "")
+            for item in planos
+            if isinstance(item, dict)
+        ]
+    titulos = []
+
+    def caminar(nodo, vistos: set) -> None:
+        if id(nodo) in vistos:
+            return
+        vistos.add(id(nodo))
+        if isinstance(nodo, dict):
+            claves = nodo.get("lesson_keys")
+            if isinstance(claves, list):
+                for item in claves:
+                    if isinstance(item, dict):
+                        titulos.append(str(item.get("lesson_title") or item.get("title") or ""))
+            for valor in nodo.values():
+                if isinstance(valor, (dict, list)):
+                    caminar(valor, vistos)
+        elif isinstance(nodo, list):
+            for item in nodo:
+                if isinstance(item, (dict, list)):
+                    caminar(item, vistos)
+
+    caminar(datos, set())
+    return titulos
+
+
+def _ratio_de_titulos(datos: dict) -> dict:
+    """Count lessons whose syllabus title is Demo. The map drops theory_demo_ratio."""
+    teoria = 0
+    demo = 0
+    for titulo in _titulos_de_lecciones(datos):
+        if not titulo:
+            continue
+        if _es_titulo_demo(titulo):
+            demo += 1
+        else:
+            teoria += 1
+    total = teoria + demo
+    return {
+        "theory": teoria,
+        "demo": demo,
+        "demo_share": round(demo / total, 2) if total else 0,
+        "label": f"{demo} demos / {teoria} teoría. / {demo} demos / {teoria} theory.",
+        "source": "syllabus_titles",
+    }
+
+
 def _ratio_del_evento(datos: dict) -> dict:
     acum = {"theory": 0, "demo": 0}
     _sumar_ratio(datos, acum, set())
     teoria = acum["theory"]
     demo = acum["demo"]
     total = teoria + demo
+    if total == 0 and os.environ.get("THEORY_DEMO_RATIO", "1") != "0":
+        por_titulo = _ratio_de_titulos(datos)
+        if por_titulo["theory"] + por_titulo["demo"]:
+            return por_titulo
     return {
         "theory": teoria,
         "demo": demo,

@@ -447,6 +447,67 @@ def test_el_ejemplo_dorado_depende_del_tipo_y_no_se_copia():
         os.environ.pop("GOLDEN_ANTI_COPY", None)
 
 
+def test_el_writer_clasifica_ms4019_como_el_planner():
+    modulo = _cargar(
+        "golden_lab_writer_tipo",
+        os.path.join(_AQUI, "lambda", "strands_lab_writer", "golden_lab_example.py"),
+    )
+    curso = modulo.curso_para_tipo(
+        {"title": "MS-4019", "description": ""},
+        {"is_copilot_productivity": True, "profile": "copilot_productivity"},
+    )
+    assert modulo.tipo_de_ejemplo(curso) == "m365"
+    manifiesto = modulo.construir_manifiesto_prompt(
+        modulo.GOLDEN_LAB_SECTION_MARKER + "\nprompt del writer",
+        rol="writer",
+        course_info={"title": "MS-4019", "description": "Copilot para usuarios de negocio"},
+        audience={"profile": "copilot_productivity", "is_copilot_productivity": True},
+        lab_id="02-00-01",
+    )
+    assert manifiesto["course_type"] == "m365"
+    assert manifiesto["golden_slice_id"] == "m365-copilot"
+    seccion = modulo.build_golden_lab_prompt_section(
+        {
+            "lab_id": "02-00-01",
+            "lab_title": "Analizar fondos",
+            "estimated_duration": 55,
+            "outline_objective": "Revisar los fondos",
+            "key_technologies": ["Python", "Copilot"],
+            "objectives": ["Revisar los fondos con un script"],
+        },
+        {
+            "target_language": "Spanish (Español)",
+            "course_title": "MS-4019",
+            "course_description": "",
+            "audience_profile": {"is_copilot_productivity": True},
+        },
+    )
+    assert "adele.golden@contoso.example" in seccion
+    assert "chmod 750 scripts/backup.sh" not in seccion
+    assert modulo.GOLDEN_LAB_SECTION_MARKER in seccion
+
+
+def test_el_ratio_cuenta_los_titulos_demo_del_temario():
+    informe_mod = _cargar(
+        "quality_report_titulos",
+        os.path.join(_AQUI, "lambda", "quality_report.py"),
+    )
+    event = {
+        "status": "success",
+        "input": {
+            "all_lesson_keys": [
+                {"lesson_title": f"Demo: Leccion {indice}"} for indice in range(17)
+            ]
+            + [{"lesson_title": f"Concepto {indice}"} for indice in range(6)]
+        },
+    }
+    os.environ.pop("THEORY_DEMO_RATIO", None)
+    informe = informe_mod.construir_informe_de_calidad(event)
+    assert informe["theory_demo_ratio"]["demo"] == 17
+    assert informe["theory_demo_ratio"]["theory"] == 6
+    assert informe["theory_demo_ratio"]["source"] == "syllabus_titles"
+
+
 def test_el_manifiesto_del_prompt_guarda_el_corte_y_no_un_secreto():
     modulo = _cargar(
         "golden_lab_manifest",

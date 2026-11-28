@@ -9,6 +9,7 @@ import boto3
 from datetime import datetime
 from botocore.exceptions import ClientError
 
+from markdown_repair import cerrar_vallas
 from template_tokens import sanear_markdown
 
 def lambda_handler(event, context):
@@ -208,7 +209,7 @@ This lab guide was automatically generated to accompany the course material. It 
                 full_book_content += f"**Duration:** {meta.get('duration', 'N/A')}  \n"
                 full_book_content += f"**Complexity:** {meta.get('complexity', 'N/A')}  \n"
                 full_book_content += f"**Bloom Level:** {meta.get('bloom_level', 'N/A')}  \n\n"
-                full_book_content += lab['content']
+                full_book_content += cerrar_vallas(lab['content'])
                 full_book_content += "\n\n---\n\n"
 
         # Add book statistics
@@ -237,6 +238,7 @@ This lab guide was automatically generated to accompany the course material. It 
             stats_content += f"| {lab['module_number']} | {lab['lab_number']} | {lab['title'][:50]}... | {meta.get('duration', 'N/A')} | {meta.get('complexity', 'N/A')} |\n"
 
         full_book_content += stats_content
+        full_book_content = cerrar_vallas(full_book_content)
 
         cuentas_tokens = {"filled": 0, "neutralized": 0, "placeholders": []}
         try:

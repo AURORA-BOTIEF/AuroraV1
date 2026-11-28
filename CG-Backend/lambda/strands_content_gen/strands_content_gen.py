@@ -32,6 +32,7 @@ from typing import Dict, List, Any, Optional
 from markdown_repair import reparar_markdown
 from manual_context import select_manual_context, flatten_to_text
 from audience_adaptation import (
+    asegurar_resultado_esperado,
     content_audience_block,
     promover_teoria_a_demo,
     ratio_teoria_demo,
@@ -416,12 +417,6 @@ def generate_batch_single_call(
     for i, lesson in enumerate(batch_lessons, start=batch_start_idx):
         lesson = promover_teoria_a_demo(lesson, audience_profile)
         lecciones_del_lote.append(lesson)
-    generate_batch_single_call.ultimo_ratio = {}
-    if os.environ.get("THEORY_DEMO_RATIO", "1") != "0":
-        try:
-            generate_batch_single_call.ultimo_ratio = ratio_teoria_demo(lecciones_del_lote)
-        except Exception as ratio_exc:
-            print(f"theory/demo ratio skipped: {ratio_exc}")
         l_is_lab = is_lab_lesson(lesson)
         l_is_demo = is_demo_lesson(lesson)
         target_words = calculate_target_words(lesson, module_data)
@@ -470,6 +465,7 @@ def generate_batch_single_call(
     3. ## Referencia a la Demostración del Instructor (un bloque destacado aclarando que esta actividad es una demostración realizada por el instructor para que los alumnos observen, y que los pasos guiados y comandos se encuentran en la Guía de Laboratorio del Capítulo {module_number})
     4. ## Resumen de la Demostración (Contexto, conceptos demostrados por el instructor y duración estimada)
     5. ## Referencias Bibliográficas (enlaces https válidos)
+    6. ## Resultado esperado / ## Expected result (un cambio visible: valor, archivo, línea, estado o conteo)
 """
                 pasos_demo = lesson.get("demo_steps") or []
                 esperado_demo = lesson.get("expected_result") or ""
@@ -507,6 +503,13 @@ def generate_batch_single_call(
 {labs_str if labs_str else none_placeholder}
 """
         lesson_specs.append(spec)
+
+    generate_batch_single_call.ultimo_ratio = {}
+    if os.environ.get("THEORY_DEMO_RATIO", "1") != "0":
+        try:
+            generate_batch_single_call.ultimo_ratio = ratio_teoria_demo(lecciones_del_lote)
+        except Exception as ratio_exc:
+            print(f"theory/demo ratio skipped: {ratio_exc}")
 
     lessons_specification = "\n".join(lesson_specs)
 
@@ -1420,6 +1423,11 @@ def lambda_handler(event, context):
             
             try:
                 cuerpo_leccion = reparar_markdown(lesson['lesson_content'])
+                cuerpo_leccion = asegurar_resultado_esperado(
+                    cuerpo_leccion,
+                    {"title": lesson.get("lesson_title") or ""},
+                    en_espanol=not str(outline_lang_raw or "es").lower().startswith("en"),
+                )
             except Exception as repair_exc:
                 print(f"  ⚠️ Markdown repair skipped for {lesson_key}: {repair_exc}")
                 cuerpo_leccion = lesson['lesson_content']

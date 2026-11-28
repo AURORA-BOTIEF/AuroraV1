@@ -103,8 +103,30 @@ def normalizar_visual(texto: str) -> str:
     return "".join(piezas)
 
 
+def vallas_abiertas(texto: str) -> bool:
+    """True when a ``` fence is still open at the end of the text."""
+    abiertas = 0
+    for linea in (texto or "").splitlines():
+        if linea.lstrip().startswith("```"):
+            abiertas ^= 1
+    return abiertas == 1
+
+
+def cerrar_vallas(texto: str) -> str:
+    """Append a closing fence when one was left open.
+
+    ``FENCE_CLOSE=0`` leaves the text. Closing does not delete any line, so the
+    rest of the lab stays outside the fence.
+    """
+    cuerpo = texto or ""
+    if not cuerpo or os.getenv("FENCE_CLOSE", "1") == "0" or not vallas_abiertas(cuerpo):
+        return cuerpo
+    separador = "" if cuerpo.endswith("\n") else "\n"
+    return cuerpo + separador + "```\n"
+
+
 def reparar_markdown(texto: str) -> str:
-    """Fill fence languages and normalize VISUAL casing. Does not invent content."""
+    """Fill fence languages, normalize VISUAL casing, and close an open fence."""
     if not texto or not reparacion_activa():
-        return texto or ""
-    return etiquetar_vallas(normalizar_visual(texto))
+        return cerrar_vallas(texto or "")
+    return cerrar_vallas(etiquetar_vallas(normalizar_visual(texto)))

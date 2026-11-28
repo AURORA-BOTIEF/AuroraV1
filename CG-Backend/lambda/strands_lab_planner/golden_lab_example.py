@@ -150,6 +150,21 @@ _TOKENS_POR_TIPO = {
 }
 
 
+def curso_para_tipo(course_info=None, audience=None) -> dict:
+    """The same fields the planner classifies, plus a Copilot audience.
+
+    A course code such as MS-4019 does not say Copilot. The audience profile
+    and the description do, and the planner already used them.
+    """
+    info = dict(course_info or {})
+    perfil = audience or {}
+    if perfil.get("is_copilot_productivity"):
+        info["description"] = (
+            str(info.get("description") or "") + " Microsoft 365 Copilot"
+        ).strip()
+    return info
+
+
 def tipo_de_ejemplo(course_info=None) -> str:
     """Pick CLI/Linux, cloud console, or M365/Copilot from the course text."""
     if isinstance(course_info, str):
@@ -236,7 +251,7 @@ def construir_manifiesto_prompt(
         return {}
     cuerpo = texto or ""
     secreto = bool(_SECRETO_RE.search(cuerpo))
-    tipo = tipo_de_ejemplo(course_info)
+    tipo = tipo_de_ejemplo(curso_para_tipo(course_info, audience))
     perfil = audience or {}
     guardado = "" if secreto else cuerpo[:20000]
     return {
@@ -294,7 +309,20 @@ def build_golden_lab_prompt_section(
     if not should_include_golden_lab_example(lab_plan, master_context):
         return ""
 
-    slice_md = load_golden_lab_slice()
+    tipo = "cli"
+    if os.environ.get("GOLDEN_BY_TYPE", "1") != "0":
+        tipo = tipo_de_ejemplo(
+            curso_para_tipo(
+                {
+                    "title": master_context.get("course_title") or "",
+                    "description": master_context.get("course_description") or "",
+                    "level": master_context.get("course_level") or "",
+                    "language": master_context.get("target_language") or "",
+                },
+                master_context.get("audience_profile"),
+            )
+        )
+    slice_md = _slice_por_tipo(tipo)
     if not slice_md:
         return ""
 
@@ -302,19 +330,15 @@ def build_golden_lab_prompt_section(
     if is_spanish:
         intro = (
             f"{GOLDEN_LAB_SECTION_MARKER}:\n"
-            "El siguiente fragmento proviene del curso de referencia **Linux Essentials (LPI-010)** "
-            "cuando esté disponible en el repositorio; mientras tanto es un recorte estructural "
-            "de alta calidad. **Imite la estructura de secciones, la tabla de metadatos y el "
+            "**Imite la estructura de secciones, la tabla de metadatos y el "
             "formato de cada paso** (Objetivo, Instrucciones numeradas, Salida esperada, Verificación). "
-            "No copie nombres de ficheros ni rutas: adapte al temario actual.\n"
+            "No copie nombres de ficheros, equipos ni usuarios: adapte al temario actual.\n"
         )
     else:
         intro = (
             f"{GOLDEN_LAB_SECTION_MARKER}:\n"
-            "The excerpt below is the **Linux Essentials (LPI-010)** quality target when that "
-            "course is checked in; until then it is a high-quality structural stand-in. "
             "**Mirror section headings, the metadata table, and per-step fields** (Objective, "
-            "numbered Instructions, Expected output, Verification). Do not copy file names or paths; "
-            "adapt to the current lab specification.\n"
+            "numbered Instructions, Expected output, Verification). Do not copy file names, "
+            "hostnames, or user names; adapt to the current lab specification.\n"
         )
     return f"{intro}\n---BEGIN GOLDEN LAB SLICE---\n{slice_md}\n---END GOLDEN LAB SLICE---\n"

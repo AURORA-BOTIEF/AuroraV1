@@ -280,6 +280,25 @@ def test_planner_master_plan_prompt_includes_audience():
     assert "fewer steps" in prompts[0].lower()
 
 
+def test_una_demo_del_temario_recibe_resultado_esperado():
+    from audience_adaptation import asegurar_resultado_esperado
+
+    os.environ.pop("DEMO_EXPECTED_RESULT", None)
+    cuerpo = "# 1.1 Demo: Copilot en Word\n\n## Objetivos de Aprendizaje\n\n- Observar.\n"
+    nuevo = asegurar_resultado_esperado(cuerpo, {"title": "Demo: Copilot en Word"})
+    assert "## Resultado esperado" in nuevo
+    assert "Expected result" in nuevo or "visible change" in nuevo
+    otra = asegurar_resultado_esperado(nuevo, {"title": "Demo: Copilot en Word"})
+    assert otra.count("## Resultado esperado") == 1
+    teoria = asegurar_resultado_esperado("# Concepto\n", {"title": "Qué es un prompt"})
+    assert "Resultado esperado" not in teoria
+    os.environ["DEMO_EXPECTED_RESULT"] = "0"
+    try:
+        assert asegurar_resultado_esperado(cuerpo, {"title": "Demo: Copilot en Word"}) == cuerpo
+    finally:
+        os.environ.pop("DEMO_EXPECTED_RESULT", None)
+
+
 if __name__ == "__main__":
     for _name in sorted(n for n in globals() if n.startswith("test_")):
         globals()[_name]()

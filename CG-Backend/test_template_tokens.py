@@ -494,6 +494,98 @@ def test_el_markdown_del_lab_neutraliza_el_enlace_y_lo_que_no_se_puede_llenar():
     assert "PPT missing" not in informe["missing_deliverables"]
 
 
+def test_un_organismo_faltante_se_rellena_y_el_resto_se_neutraliza():
+    os.environ.pop("LAB_TOKEN_REPAIR", None)
+    os.environ.pop("ORG_NAME_INJECT", None)
+    guia = (
+        "# Lab\n\n"
+        "La empresa es [NOMBRE DEL ORGANISMO FALTANTE].\n"
+        "El dato queda [CAMPO FALTANTE].\n"
+    )
+    saneado, resumen = tokens.sanear_markdown(
+        guia,
+        course_meta={"title": "MS-4019", "organization": "CIBEST CAPITAL"},
+    )
+    assert "[NOMBRE DEL ORGANISMO FALTANTE]" not in saneado
+    assert "CIBEST CAPITAL" in saneado
+    assert "[CAMPO FALTANTE]" not in saneado
+    assert "Verificar con el instructor" in saneado
+    assert resumen["filled"] == 1
+    assert resumen["neutralized"] == 1
+    os.environ["ORG_NAME_INJECT"] = "0"
+    try:
+        sin_org, _ = tokens.sanear_markdown(
+            guia, course_meta={"organization": "CIBEST CAPITAL"}
+        )
+        assert "CIBEST CAPITAL" not in sin_org
+        assert "Verificar con el instructor" in sin_org
+    finally:
+        os.environ.pop("ORG_NAME_INJECT", None)
+
+
+def test_el_informe_suma_los_tokens_neutralizados_de_la_setup_guide():
+    informe = construir_informe_de_calidad(
+        {
+            "status": "success",
+            "input": {
+                "setup_guide_result": {
+                    "Payload": {
+                        "statusCode": 200,
+                        "body": json.dumps(
+                            {
+                                "tokens_filled": 2,
+                                "tokens_neutralized": 10,
+                                "placeholders": ["[POR CONFIRMAR]"],
+                            }
+                        ),
+                    }
+                }
+            },
+        }
+    )
+    assert informe["template_token_counts"]["filled"] == 2
+    assert informe["template_token_counts"]["neutralized"] == 10
+
+
+def test_el_checker_no_cuenta_un_token_ya_neutralizado():
+    with tempfile.TemporaryDirectory() as tmp:
+        for relativo, cuerpo in (
+            ("labguide/lab-01-01-01-canary.md", "# Lab\nVerificar con el instructor / Verify with the instructor.\n"),
+            ("lessons/module-1-lesson-1-intro.md", "# Leccion\n"),
+            ("book/Curso_LabGuide_complete.md", "# Libro\n"),
+            ("decks/Glosario.pptx", "pptx"),
+            ("setupguide/Setup_Guide.pdf", "%PDF"),
+            (
+                "setupguide/setup-guide.json",
+                json.dumps(
+                    {
+                        "placeholders": ["[POR CONFIRMAR]"] * 10,
+                        "placeholders_count": 10,
+                        "metadata": {"tokens_neutralized": 10},
+                        "software": [
+                            {
+                                "name": "Copilot",
+                                "version": "Verificar con el instructor / Verify with the instructor",
+                            }
+                        ],
+                    }
+                ),
+            ),
+        ):
+            ruta = os.path.join(tmp, *relativo.split("/"))
+            os.makedirs(os.path.dirname(ruta), exist_ok=True)
+            modo = "wb" if relativo.endswith((".pdf", ".pptx")) else "w"
+            with open(ruta, modo, encoding=None if modo == "wb" else "utf-8") as fichero:
+                fichero.write(cuerpo if modo == "w" else cuerpo.encode())
+        informe = artefactos.evaluar(
+            artefactos._listar_local(tmp),
+            lambda clave: artefactos._leer_local(tmp, clave),
+        )
+        assert informe["template_tokens"] == []
+        assert artefactos.codigo_de_salida(informe) == 0
+        assert artefactos.etiqueta_de_codigo(0) == "complete"
+
+
 def test_las_copias_de_tokens_y_del_informe_son_identicas():
     pares = (
         (

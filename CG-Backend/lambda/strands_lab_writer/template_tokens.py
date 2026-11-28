@@ -136,7 +136,12 @@ def es_token_de_plantilla(interior: str) -> bool:
     plano = _sin_acentos(bruto).upper()
     if plano in _EXACTOS:
         return True
-    return any(marca in plano for marca in _MARCADORES)
+    if any(marca in plano for marca in _MARCADORES):
+        return True
+    letras = [caracter for caracter in bruto if caracter.isalpha()]
+    if not letras or sum(caracter.isupper() for caracter in letras) / len(letras) < 0.8:
+        return False
+    return bool(re.search(r"\b(FALTANTE|MISSING)\b", plano))
 
 
 def tokens_en_texto(texto: str) -> list:
@@ -393,6 +398,19 @@ def _buscar(token: str, fila: Optional[dict], catalogo: dict) -> Optional[str]:
             return ficha["license"]
         if catalogo.get("license"):
             return catalogo["license"]
+    if re.search(r"\b(FALTANTE|MISSING)\b", plano):
+        if os.environ.get("ORG_NAME_INJECT", "1") == "0":
+            return None
+        org = str(catalogo.get("organization") or "").strip()
+        if org and any(
+            marca in plano
+            for marca in (
+                "ORGANISMO", "ORGANIZACION", "EMPRESA", "COMPANY",
+                "NOMBRE", "NAME", "ENTITY", "ENTIDAD",
+            )
+        ):
+            return org
+        return None
     if "ENLACE" in plano or "INSERTAR" in plano:
         if ficha.get("source"):
             return ficha["source"]
@@ -683,6 +701,9 @@ def sanear_markdown(
         return original, vacio
     try:
         catalogo = construir_catalogo(course_meta or {}, plan or {}, labs or {})
+        org = str((course_meta or {}).get("organization") or "").strip()
+        if org:
+            catalogo["organization"] = org
         permitidas = _urls_de_catalogo()
         if catalogo.get("official_url") not in permitidas:
             catalogo["official_url"] = ""

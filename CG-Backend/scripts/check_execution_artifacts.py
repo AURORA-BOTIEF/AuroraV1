@@ -8,7 +8,9 @@ Exit codes:
     2  those files exist and at least one lab is a regeneration placeholder
        (AURORA_PLACEHOLDER_PENDING_REGENERATION), and there is no template token
     3  those files exist and a Setup Guide, lesson, or lab-master-plan
-       template token was delivered or neutralized, and no lab is a placeholder
+       still contains a raw template bracket, and no lab is a placeholder.
+       A token that was already replaced by the bilingual neutral sentence
+       stays in the JSON ledger and does not count.
     4  those files exist and both a lab placeholder and a template token are present
 
 The printed ``label`` uses the same names: complete, missing, lab_placeholders,
@@ -90,23 +92,8 @@ def _es_leccion(clave: str) -> bool:
     return clave.endswith(".md") and ("/lessons/" in f"/{clave}" or clave.startswith("lessons/"))
 
 
-def _declarados(documento: dict) -> list:
-    hallados = []
-    for item in documento.get("placeholders") or []:
-        if isinstance(item, str) and item:
-            hallados.append(item)
-        elif isinstance(item, dict) and item.get("token"):
-            hallados.append(str(item["token"]))
-    registro = documento.get("template_tokens") or {}
-    if isinstance(registro, dict):
-        for item in registro.get("placeholders") or []:
-            if isinstance(item, str) and item:
-                hallados.append(item)
-    return hallados
-
-
 def _tokens_de_archivo(clave: str, texto: str) -> list:
-    """JSON lists neutralized tokens. Markdown is scanned for raw brackets."""
+    """Raw brackets still in the file. The neutralized ledger is not a delivery."""
     if clave in ("setupguide/setup-guide.json", "labguide/lab-master-plan.json"):
         try:
             documento = json.loads(texto)
@@ -114,7 +101,7 @@ def _tokens_de_archivo(clave: str, texto: str) -> list:
             return tokens_en_texto(texto)
         if not isinstance(documento, dict):
             return tokens_en_texto(texto)
-        return _declarados(documento) + tokens_en_objeto(documento)
+        return tokens_en_objeto(documento)
     if clave.startswith("labguide/") and clave.endswith(".md"):
         return tokens_en_texto(texto)
     if _es_leccion(clave):

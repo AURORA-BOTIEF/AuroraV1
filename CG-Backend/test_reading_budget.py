@@ -139,10 +139,22 @@ def test_el_writer_reintenta_con_el_recorte_concreto_y_luego_pasa():
 
 
 def test_el_ultimo_intento_largo_queda_en_aviso_medio():
+    """Steps the trim must keep still warn when they exceed the budget."""
     plan = dict(puerta._LAB_PLAN)
     plan["estimated_duration"] = 12
+    pasos = "\n\n".join(f"{n}. {'palabra ' * 40}".strip() for n in range(1, 25))
+    cuerpo = f"""# Lab 01-00-01: Lectura
+
+## Descripcion General
+El escenario consta de seis fondos multiactivo.
+
+### Paso 1: Revisar
+**Instructions:**
+{pasos}
+**Expected output:** El escenario leido.
+"""
     _modulo, resultado, _s3, _log, contextos = puerta._ejecutar_writer(
-        {"lab_plans": [plan]}, [_lab(900)], max_intentos=1
+        {"lab_plans": [plan]}, [cuerpo], max_intentos=1
     )
     assert len(contextos) == 1
     assert resultado["quality_status"] == "passed"
@@ -178,6 +190,36 @@ def test_sin_reintento_solo_registra():
         for aviso in resultado["quality_warnings"]
         for hallazgo in aviso.get("findings") or []
     )
+
+
+def test_el_recorte_del_anexo_cierra_la_valla_y_conserva_el_resto():
+    """QA2 lab 02-00-01: the 500-word cap cut inside ```text and ate the closer."""
+    modulo = _lectura()
+    filas = "\n".join(f"fila {indice} dato de relleno del anexo" for indice in range(80))
+    lab = (
+        "# Lab 02-00-01: Fondos\n\n"
+        "## Descripcion General\n"
+        "El escenario consta de seis fondos.\n\n"
+        "### Paso 1: Revisar\n"
+        "1. Abra el archivo.\n\n"
+        "## Anexo (datos ficticios)\n\n"
+        "```text\n"
+        f"{filas}\n"
+        "## Resumen\n"
+        "El paso siguiente comprueba el archivo generado.\n"
+    )
+    os.environ["LAB_ANNEX_MAX_WORDS"] = "40"
+    os.environ.pop("FENCE_CLOSE", None)
+    try:
+        recortado = modulo.recortar_a_presupuesto(lab, 55)
+    finally:
+        os.environ.pop("LAB_ANNEX_MAX_WORDS", None)
+    assert recortado.count("```") % 2 == 0
+    assert "### Paso 1: Revisar" in recortado
+    assert "seis fondos" in recortado
+    assert "## Resumen" in recortado
+    assert "El paso siguiente comprueba el archivo generado." in recortado
+    assert "```text" in recortado
 
 
 if __name__ == "__main__":

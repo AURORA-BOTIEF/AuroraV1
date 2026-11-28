@@ -247,6 +247,8 @@ Product items 1–9: 80.90 / 90 = 89.9% (baseline 36%, previous estimate 89.2%).
 
 Item 1 moved because a missing organization or country is now written into the lab intro, and product, UI, and derived-filename mismatches are no longer high findings. Item 9 moved because the planner prompt and each lab prompt are saved as a manifest. Leftover instructional tokens in lab Markdown and the Lab Guide are filled from the allowlist or replaced with the bilingual neutral sentence, and the quality report records the counts. That pass did not move item 4. This is still an estimate of wired checks, not a new instructor review.
 
+QA2 (course 261128-THOR-QA2-MS-4019, on top of `08d5a087`) is repaired in code. The score stays 81.9% because these are defect fixes, not a new instructor review. An annex word-cap trim closes an open fence and keeps the steps after the table. A lab that still ends inside an open fence is retried, then closed, and recorded as a low warning. When the state machine does not carry `theory_demo_ratio`, the report counts syllabus titles that are Demo. A demo lesson missing `Resultado esperado` / `Expected result` receives that section. Setup Guide `tokens_filled` and `tokens_neutralized` are included in the report. The lab writer classifies the course with the same detector as the planner. A bracketed `FALTANTE` or `MISSING` token is filled from the syllabus organization or neutralized. An A2 quantity check ignores time units and quantities whose surrounding facts do not overlap. The artifact checker exit 3 is a raw bracket still visible, not a neutralized ledger.
+
 ## What blocks a production deploy
 
 - This candidate is not deployed. Deploy only after review, with `CG-Backend/deploy.ps1` against `crewai-course-generator-stack`.
@@ -292,6 +294,10 @@ Flags added or changed:
 | `ORG_NAME_INJECT` | LabWriter | `1` |
 | `LAB_TOKEN_REPAIR` | LabWriter, LabGuideBuilder | `1` |
 | `PROMPT_MANIFEST` | LabPlanner, LabWriter | `1` |
+| `FENCE_CLOSE` | LabWriter, LabGuideBuilder, ContentGen | `1` |
+| `LAB_TRUNCATION_RETRY` | LabWriter | `1` |
+| `DEMO_EXPECTED_RESULT` | ContentGen | `1` |
+| `A2_CONTEXT` | LabWriter, LabPlanner | `1` |
 
 Reliability target after deploy: 10 consecutive mixed courses, 100% delivered, and at least 90% with zero placeholders. Daily QA budget in production: 2 full courses. The canary is a separate small run, not one of those two.
 

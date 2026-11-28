@@ -244,13 +244,60 @@ def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
     return "\n\n".join(partes)
 
 
+def _linea_de_valla(linea: str) -> bool:
+    return linea.lstrip().startswith("```")
+
+
 def _recortar_anexo(anexo: str, max_palabras: int) -> str:
-    lineas = (anexo or "").splitlines()
-    while len(lineas) > 3 and contar_palabras("\n".join(lineas), incluir_cercas=True) > max_palabras:
-        if lineas[-1].strip():
-            lineas.pop()
-        else:
-            lineas.pop()
+    """Drop extra data rows inside a fence. Keep every line after that fence.
+
+    The previous trim popped from the end, so a 500-word cap removed the
+    closing ``` and any steps that followed the table. An open fence then
+    swallowed the next lab in the Lab Guide. This only deletes lines that sit
+    inside a fence. ``FENCE_CLOSE=0`` leaves an already-open fence open.
+    """
+    lineas = []
+    dentro = False
+    for linea in (anexo or "").splitlines():
+        if _linea_de_valla(linea):
+            dentro = not dentro
+            lineas.append(linea)
+            continue
+        # A heading after an unclosed ```text is the rest of the lab, not data.
+        if dentro and linea.lstrip().startswith("#"):
+            lineas.append("```")
+            dentro = False
+        lineas.append(linea)
+    recorto = False
+
+    def cuenta() -> int:
+        return contar_palabras("\n".join(lineas), incluir_cercas=True)
+
+    while len(lineas) > 3 and cuenta() > max_palabras:
+        dentro = False
+        indice_dato = None
+        for indice, linea in enumerate(lineas):
+            if _linea_de_valla(linea):
+                dentro = not dentro
+                continue
+            if dentro and linea.strip():
+                indice_dato = indice
+        if indice_dato is None:
+            break
+        del lineas[indice_dato]
+        recorto = True
+    if os.getenv("FENCE_CLOSE", "1") != "0":
+        abiertas = 0
+        for linea in lineas:
+            if _linea_de_valla(linea):
+                abiertas ^= 1
+        if abiertas:
+            lineas.append("```")
+    if recorto:
+        lineas.append(
+            "> El anexo se recortó al tope de palabras. El resto de la práctica sigue. / "
+            "The annex was trimmed to the word cap. The rest of the practice continues."
+        )
     return "\n".join(lineas)
 
 

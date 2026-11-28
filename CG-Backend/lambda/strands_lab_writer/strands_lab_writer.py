@@ -22,7 +22,7 @@ from botocore.exceptions import ClientError
 from datetime import datetime
 from typing import Dict, List, Any, Optional
 
-from markdown_repair import reparar_markdown
+from markdown_repair import cerrar_vallas, reparar_markdown, vallas_abiertas
 from optional_fields import normalizar_evento_writer
 from copilot_currency import (
     auditar_superficies_copilot,
@@ -38,6 +38,7 @@ from referent_check import (
     auditar_laboratorio,
     duracion_declarada,
     entorno_de_peticion,
+    extraer_anclajes,
     inyectar_organizacion_y_pais,
     mensaje_de_correccion,
     presupuesto_de_duracion,
@@ -2466,7 +2467,10 @@ Generate ALL {len(lab_plans)} labs now:
         
         for section in lab_sections[1:]:  # Skip first empty split
             if '---LAB_END---' not in section:
-                continue
+                # Output stopped before the delimiter. Keep the markdown so the
+                # attempt loop can retry or close the fence, instead of dropping it.
+                if '---MARKDOWN---' not in section:
+                    continue
             
             # Extract lab_id and markdown
             try:
@@ -2897,6 +2901,9 @@ def lambda_handler(event, context):
             'manual_reference_text': manual_reference_text,
             'additional_requirements': additional_requirements,
             'audience_profile': (master_plan.get('metadata') or {}).get('audience_profile'),
+            'course_title': (master_plan.get('metadata') or {}).get('course_title') or '',
+            'course_description': (master_plan.get('metadata') or {}).get('course_description') or '',
+            'course_level': (master_plan.get('metadata') or {}).get('course_level') or '',
             # Raw syllabus. The prompt prints only the locked anchors, not this text.
             'syllabus_text': outline_reference_text,
         }
@@ -3175,6 +3182,33 @@ def lambda_handler(event, context):
                                 f"mencion(es) de hoja de ruta a laboratorios posteriores"
                             )
 
+                        if vallas_abiertas(verified_guide):
+                            if (
+                                attempt < MAX_LAB_GENERATION_ATTEMPTS
+                                and os.environ.get("LAB_TRUNCATION_RETRY", "1") != "0"
+                            ):
+                                master_context["reading_budget_correction"] = (
+                                    "CORRECCIÓN: la guía terminó con una valla de código abierta "
+                                    "(```). Cierra cada ``` y entrega el laboratorio completo, "
+                                    "incluido lo que va después del anexo. / "
+                                    "CORRECTION: the guide ended with an open code fence (```). "
+                                    "Close every ``` and return the complete lab, including "
+                                    "whatever follows the annex."
+                                )
+                                raise RuntimeError(
+                                    f"Lab {lab_id} ended truncated with an open code fence"
+                                )
+                            verified_guide = cerrar_vallas(verified_guide)
+                            referential_report.setdefault("violaciones", []).append(
+                                {
+                                    "verificacion": "fence",
+                                    "confianza": "baja",
+                                    "valor": (
+                                        "La guía cerró una valla de código que quedó abierta. / "
+                                        "The guide closed an open code fence."
+                                    ),
+                                }
+                            )
                         if va_a_reintentar:
                             # Reintento correctivo solo con lo que el curso dice aportar.
                             # El resto (ficheros creados por el propio laboratorio, del
@@ -3389,6 +3423,21 @@ def lambda_handler(event, context):
                 meta_curso = dict(master_plan.get("metadata") or {})
                 if not meta_curso.get("title"):
                     meta_curso["title"] = meta_curso.get("course_title") or ""
+                if not meta_curso.get("description"):
+                    meta_curso["description"] = meta_curso.get("course_description") or ""
+                if not meta_curso.get("organization"):
+                    try:
+                        anclajes_org = extraer_anclajes(
+                            "\n".join(
+                                parte for parte in (outline_reference_text, referential_plan_text) if parte
+                            )
+                        )
+                        for entidad in anclajes_org.get("entidades") or []:
+                            if entidad.get("rol") == "organizacion" and entidad.get("nombre"):
+                                meta_curso["organization"] = entidad["nombre"]
+                                break
+                    except Exception:
+                        pass
                 saneado, resumen_tokens = sanear_markdown(
                     labs_markdown[lab_id],
                     course_meta=meta_curso,
@@ -3452,6 +3501,8 @@ def lambda_handler(event, context):
                         rol="writer",
                         course_info={
                             "title": meta.get("course_title") or "",
+                            "description": meta.get("course_description") or "",
+                            "level": meta.get("course_level") or "",
                             "language": meta.get("course_language") or "",
                         },
                         audience=audiencia,

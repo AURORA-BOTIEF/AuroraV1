@@ -2716,11 +2716,46 @@ def _en_instruccion(prosa: str, posicion: int) -> bool:
 
 
 def _lema_cantidad(sustantivo: str) -> str:
-    """Forma de comparación de un sustantivo: sin acentos, minúsculas y sin plural."""
+    """Forma de comparación de un sustantivo: sin acentos, minúsculas y sin plural.
+
+    ``meses`` is the plural of ``mes``. Stripping one ``s`` left ``mese``, which
+    escaped the time-unit list and compared ``24 meses`` with a different ``3``.
+    """
     lema = normalizar(sustantivo)
+    if len(lema) > 4 and lema.endswith("es") and lema[:-2] in _CANTIDADES_ESTRUCTURALES:
+        return lema[:-2]
     if len(lema) > 3 and lema.endswith("s"):
-        lema = lema[:-1]
+        recortado = lema[:-1]
+        if recortado in _CANTIDADES_ESTRUCTURALES:
+            return recortado
+        lema = recortado
     return lema
+
+
+_CONTEXTO_FUNCION = frozenset(
+    {
+        "para", "como", "esta", "este", "estos", "estas", "tiene", "tienen",
+        "sobre", "desde", "hasta", "entre", "donde", "cuando", "cada", "otro",
+        "otra", "otros", "otras", "todo", "toda", "todos", "todas", "solo",
+        "tambien", "mismo", "misma", "curso", "guia", "practica", "laboratorio",
+        "escenario", "alumno", "alumna", "instructor", "durante", "despues",
+        "antes", "ultimo", "ultimos", "ultima", "ultimas", "the", "and", "with",
+        "from", "that", "this", "these", "those", "into", "over", "under",
+    }
+)
+
+
+def _contexto_cantidad(prosa: str, inicio: int, fin: int, lema: str) -> frozenset:
+    """Distinctive words around a quantity. Same noun, different fact, no overlap."""
+    ventana = normalizar((prosa or "")[max(0, inicio - 70): fin + 70])
+    tokens = []
+    for palabra in ventana.split():
+        if len(palabra) < 4 or palabra == lema or palabra in _CONTEXTO_FUNCION:
+            continue
+        if palabra.isdigit():
+            continue
+        tokens.append(palabra)
+    return frozenset(tokens[:6])
 
 
 def _cantidades(texto: str) -> dict[str, tuple[int, int]]:
@@ -2749,7 +2784,8 @@ def _cantidades(texto: str) -> dict[str, tuple[int, int]]:
             continue
         if _en_instruccion(prosa, token.start()):
             continue
-        resultado.setdefault(lema, (numero, token.start()))
+        contexto = _contexto_cantidad(prosa, token.start(), siguiente.end(), lema)
+        resultado.setdefault(lema, (numero, token.start(), contexto))
     return resultado
 
 
@@ -2760,26 +2796,35 @@ def _conflictos_de_cantidades(
     if not origen:
         return []
     conflictos = []
-    for lema, (obtenido, inicio) in _cantidades(texto or "").items():
+    for lema, hallado in _cantidades(texto or "").items():
+        obtenido, inicio = hallado[0], hallado[1]
+        ctx_guia = hallado[2] if len(hallado) > 2 else frozenset()
         esperado = origen.get(lema)
         # Solo se comparan **pluralidades**: un «1 idea» del temario frente a «tres
         # ideas» de la guía es otro referente (el singular del temario contra la
         # lista de la guía), no un cambio de escenario. Medido el 24/10/2026: de 11
         # hallazgos, los 9 que tenían un 1 a un lado eran ruido y los 2 restantes
         # eran el caso real («seis fondos» → «tres fondos»).
-        if (
+        if not (
             esperado
             and esperado[0] != obtenido
             and min(esperado[0], obtenido) >= 2
         ):
-            conflictos.append(
-                {
-                    "sustantivo": lema,
-                    "esperado": esperado[0],
-                    "obtenido": obtenido,
-                    "inicio": inicio,
-                }
-            )
+            continue
+        # ``24 meses de horizonte`` and ``3 meses de la serie`` share a noun and
+        # not a fact. ``A2_CONTEXT=0`` compares the noun alone.
+        if os.environ.get("A2_CONTEXT", "1") != "0":
+            ctx_fuente = esperado[2] if len(esperado) > 2 else frozenset()
+            if ctx_fuente and ctx_guia and ctx_fuente.isdisjoint(ctx_guia):
+                continue
+        conflictos.append(
+            {
+                "sustantivo": lema,
+                "esperado": esperado[0],
+                "obtenido": obtenido,
+                "inicio": inicio,
+            }
+        )
     return sorted(conflictos, key=lambda conflicto: conflicto["inicio"])
 
 

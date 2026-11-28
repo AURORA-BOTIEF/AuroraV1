@@ -1282,6 +1282,10 @@ def lambda_handler(event, context):
             "placeholders": doc["placeholders"],
             "tokens_filled": doc["metadata"].get("tokens_filled", 0),
             "tokens_neutralized": doc["metadata"].get("tokens_neutralized", 0),
+            "template_token_counts": {
+                "filled": doc["metadata"].get("tokens_filled", 0),
+                "neutralized": doc["metadata"].get("tokens_neutralized", 0),
+            },
             "quality_issue": hallazgo,
         }
         respuesta = {
@@ -1289,6 +1293,7 @@ def lambda_handler(event, context):
             "headers": cors_headers(),
             "body": json.dumps(cuerpo),
         }
+        respuesta["template_token_counts"] = cuerpo["template_token_counts"]
         if hallazgo:
             respuesta["quality_issue"] = hallazgo
             respuesta["placeholders"] = doc["placeholders"]

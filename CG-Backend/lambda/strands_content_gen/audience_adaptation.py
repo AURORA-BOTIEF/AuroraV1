@@ -405,6 +405,55 @@ def promover_teoria_a_demo(lesson: dict, profile: Optional[dict]) -> dict:
     return lesson
 
 
+_RESULTADO_RE = re.compile(
+    r"(?im)^#{1,3}\s+(resultado esperado|expected result)\b"
+)
+
+
+def es_leccion_demo(lesson: dict) -> bool:
+    """Syllabus title or label, matching a lesson the outline already calls Demo."""
+    if not isinstance(lesson, dict):
+        return False
+    tipo = str(lesson.get("type") or lesson.get("lesson_type") or "").lower()
+    titulo = str(lesson.get("title") or lesson.get("lesson_title") or "")
+    if tipo in {"demo", "demostracion", "demostración"}:
+        return True
+    texto = titulo.lower().strip()
+    if texto.startswith(("demo", "demostración", "demostracion")):
+        return True
+    return bool(re.search(r"(demo\s*:|\[demo\]|\(demo\))", texto))
+
+
+def asegurar_resultado_esperado(markdown: str, lesson: dict, en_espanol: bool = True) -> str:
+    """Add the missing expected-result heading on a syllabus demo.
+
+    ``DEMO_EXPECTED_RESULT=0`` leaves the lesson. The sentence is bilingual.
+    """
+    texto = markdown or ""
+    if os.environ.get("DEMO_EXPECTED_RESULT", "1") == "0" or not es_leccion_demo(lesson):
+        return texto
+    if _RESULTADO_RE.search(texto):
+        return texto
+    titulo = str((lesson or {}).get("title") or (lesson or {}).get("lesson_title") or "esta demostración")
+    if en_espanol:
+        bloque = (
+            "\n\n## Resultado esperado\n\n"
+            f"El alumno observa un cambio visible de «{titulo}» "
+            "(un valor, un archivo, una línea, un estado o un conteo). / "
+            "The learner observes a visible change "
+            "(a value, a file, a line, a state, or a count).\n"
+        )
+    else:
+        bloque = (
+            "\n\n## Expected result\n\n"
+            f"The learner observes a visible change from \"{titulo}\" "
+            "(a value, a file, a line, a state, or a count). / "
+            "El alumno observa un cambio visible "
+            "(un valor, un archivo, una línea, un estado o un conteo).\n"
+        )
+    return texto.rstrip() + bloque
+
+
 def ratio_teoria_demo(lecciones) -> dict:
     """Count theory lessons against instructor demos. Labs stay out of the ratio."""
     teoria = 0
@@ -412,16 +461,16 @@ def ratio_teoria_demo(lecciones) -> dict:
     for leccion in lecciones or []:
         if not isinstance(leccion, dict):
             continue
+        if es_leccion_demo(leccion):
+            demo += 1
+            continue
         tipo = str(leccion.get("type") or leccion.get("lesson_type") or "").lower()
         titulo = str(leccion.get("title") or "").lower()
-        if tipo in {"demo", "demostracion", "demostración"} or titulo.startswith("demo"):
-            demo += 1
-        elif tipo in {"lab", "practice", "activity", "lab_activity", "laboratorio", "práctica", "practica"}:
+        if tipo in {"lab", "practice", "activity", "lab_activity", "laboratorio", "práctica", "practica"}:
             continue
-        elif "laboratorio" in titulo:
+        if "laboratorio" in titulo:
             continue
-        else:
-            teoria += 1
+        teoria += 1
     total = teoria + demo
     return {
         "theory": teoria,

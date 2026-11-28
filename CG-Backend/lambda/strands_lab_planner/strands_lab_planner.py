@@ -1688,6 +1688,8 @@ def lambda_handler(event, context):
             'generated_at': datetime.utcnow().isoformat(),
             'model_provider': model_provider,
             'course_title': course_info.get('title', 'Unknown'),
+            'course_description': course_info.get('description') or '',
+            'course_level': course_info.get('level') or '',
             'course_language': course_language,  # Pass language to LabWriter
             'audience_profile': resolve_audience_profile(course_info),
             'total_labs': len(lab_plan_list),

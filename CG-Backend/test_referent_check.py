@@ -4224,6 +4224,35 @@ def test_inyectar_la_organizacion_que_el_plan_tiene_y_la_guia_no():
     assert "Northstar Digital" in renombrado
 
 
+def test_a2_no_confunde_24_meses_con_otra_cantidad():
+    """QA2: 24 meses de horizonte y 3 meses de la serie are different facts."""
+    fuentes = "El horizonte de inversion del fondo es de 24 meses."
+    lab = (
+        "## Descripcion General\n"
+        "Revise los ultimos 3 meses de la serie de rendimientos.\n\n"
+        "### Paso 1: Revisar\n"
+        "1. Anote el periodo.\n"
+    )
+    os.environ.pop("A2_CONTEXT", None)
+    informe = auditar_laboratorio(lab, fuentes)
+    assert [v for v in informe["violaciones"] if v.get("verificacion") == "A2"] == []
+    fuentes_hecho = "Hay 24 indicadores de riesgo en el tablero."
+    lab_otro = (
+        "## Descripcion General\n"
+        "El informe lista 3 indicadores de rendimiento.\n\n"
+        "### Paso 1: Revisar\n"
+        "1. Cuente los indicadores.\n"
+    )
+    informe_otro = auditar_laboratorio(lab_otro, fuentes_hecho)
+    assert [v for v in informe_otro["violaciones"] if v.get("verificacion") == "A2"] == []
+    mismo = auditar_laboratorio(
+        "## Descripcion General\nEl escenario tiene tres fondos de inversion.\n\n"
+        "### Paso 1: Revisar\n1. Cuente.\n",
+        "El escenario del curso tiene seis fondos de inversion.",
+    )
+    assert any(v.get("verificacion") == "A2" and v.get("esperado") == 6 for v in mismo["violaciones"])
+
+
 def test_b5_senala_una_herramienta_que_el_temario_no_nombra():
     temario = "Use el navegador de Microsoft 365."
     lab = (
