@@ -309,6 +309,16 @@ def _anotar_recorte(lineas: list) -> None:
     lineas.append(_NOTA_ANEXO)
 
 
+_TITULO_HOJA = re.compile(r"(?i)^\s*(?:fondo|fund|sheet|hoja|tabla|table)\b")
+
+
+def _es_fila_delimitada(linea: str) -> bool:
+    texto = (linea or "").strip()
+    if not texto or texto.startswith("#"):
+        return False
+    return ("," in texto) or ("|" in texto) or ("\t" in texto)
+
+
 def _bloques_de_datos(lineas: list) -> list:
     """Fences that still have a header line and data rows."""
     bloques = []
@@ -332,12 +342,57 @@ def _bloques_de_datos(lineas: list) -> list:
     return bloques
 
 
+def _grupos_de_hoja(indices: list, lineas: list) -> list:
+    """Split one fence into sheets. A blank line or a fund title starts the next."""
+    grupos = []
+    actual = []
+    previa_delimitada = False
+    for indice in indices:
+        if lineas[indice] is None:
+            continue
+        texto = lineas[indice] or ""
+        nueva = False
+        if actual and (_TITULO_HOJA.match(texto) or indice - actual[-1] > 1):
+            nueva = True
+        elif actual and previa_delimitada and not _es_fila_delimitada(texto):
+            nueva = True
+        if nueva:
+            grupos.append(actual)
+            actual = []
+            previa_delimitada = False
+        actual.append(indice)
+        previa_delimitada = _es_fila_delimitada(texto)
+    if actual:
+        grupos.append(actual)
+    return grupos
+
+
+def _filas_recortables(indices: list, lineas: list) -> list:
+    """Data rows. The sheet title and the column header stay."""
+    if len(indices) <= 1:
+        return []
+    if not any(_es_fila_delimitada(lineas[indice] or "") for indice in indices):
+        return indices[1:]
+    vistos = 0
+    recortables = []
+    for indice in indices:
+        if _es_fila_delimitada(lineas[indice] or ""):
+            vistos += 1
+            if vistos >= 2:
+                recortables.append(indice)
+        elif vistos:
+            recortables.append(indice)
+    return recortables
+
+
 def _recortar_anexo(anexo: str, max_palabras: int) -> str:
     """Shorten annex tables without emptying a sheet.
 
     ``ANNEX_PROPORTIONAL=1`` (default) leaves the annex alone inside the
-    tolerance, then removes one data row at a time from the largest fence.
-    Each fence keeps its header and at least ``ANNEX_MIN_ROWS`` data rows.
+    tolerance. ``ANNEX_ROUND_ROBIN=1`` (default) then removes one data row at
+    a time from the sheet that still has the most rows, so every fund keeps
+    its header and at least ``ANNEX_MIN_ROWS`` data rows. ``ANNEX_ROUND_ROBIN=0``
+    removes a row from the largest fence by word count.
     ``ANNEX_PROPORTIONAL=0`` deletes the last in-fence line, as before.
     ``FENCE_CLOSE=0`` leaves an already-open fence open.
     """
@@ -375,19 +430,38 @@ def _recortar_anexo(anexo: str, max_palabras: int) -> str:
             recorto = True
     elif cuenta() > _tope_con_tolerancia(max_palabras):
         minimo = _min_filas_anexo()
+        turno = 0
+        en_ronda = os.environ.get("ANNEX_ROUND_ROBIN", "1") != "0"
         while cuenta() > max_palabras:
-            bloques = _bloques_de_datos(lineas)
-            recortables = [datos for datos in bloques if len(datos) > 1 + minimo]
-            if not recortables:
-                break
-            mayor = max(
-                recortables,
-                key=lambda datos: contar_palabras(
-                    "\n".join(lineas[indice] for indice in datos if lineas[indice]),
-                    incluir_cercas=True,
-                ),
-            )
-            lineas[mayor[-1]] = None
+            if en_ronda:
+                grupos = []
+                for bloque in _bloques_de_datos(lineas):
+                    grupos.extend(_grupos_de_hoja(bloque, lineas))
+                opciones = []
+                for grupo in grupos:
+                    filas = _filas_recortables(grupo, lineas)
+                    if len(filas) > minimo:
+                        opciones.append(filas)
+                if not opciones:
+                    break
+                tope = max(len(filas) for filas in opciones)
+                largas = [filas for filas in opciones if len(filas) == tope]
+                elegida = largas[turno % len(largas)]
+                turno += 1
+                lineas[elegida[-1]] = None
+            else:
+                bloques = _bloques_de_datos(lineas)
+                recortables = [datos for datos in bloques if len(datos) > 1 + minimo]
+                if not recortables:
+                    break
+                mayor = max(
+                    recortables,
+                    key=lambda datos: contar_palabras(
+                        "\n".join(lineas[indice] for indice in datos if lineas[indice]),
+                        incluir_cercas=True,
+                    ),
+                )
+                lineas[mayor[-1]] = None
             recorto = True
     if os.getenv("FENCE_CLOSE", "1") != "0":
         abiertas = 0

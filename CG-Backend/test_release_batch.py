@@ -507,6 +507,35 @@ def test_el_ratio_sale_del_libro_cuando_el_evento_no_trae_titulos():
     assert informe["theory_demo_ratio"]["demo"] == 17
     assert informe["theory_demo_ratio"]["theory"] == 6
     assert informe["theory_demo_ratio"]["source"] == "book_titles"
+    os.environ.pop("BOOK_LESSON_ONLY", None)
+    reales = [{"title": f"Demo: Leccion {indice}"} for indice in range(19)]
+    reales += [{"title": f"Concepto {indice}", "lesson_number": indice + 1} for indice in range(4)]
+    extras = []
+    for numero in range(1, 5):
+        extras.append({"title": "Introducción", "is_intro": True, "lesson_number": 0})
+        extras.append({"title": f"Resumen del Capítulo {numero}", "is_summary": True, "lesson_number": 99})
+    con_intros = informe_mod.construir_informe_de_calidad({
+        "status": "success",
+        "input": {
+            "lesson_count": 23,
+            "theory_book": {
+                "metadata": {"total_lessons": 23},
+                "modules": [{"module_number": 1, "lessons": extras + reales}],
+            },
+        },
+    })
+    assert con_intros["theory_demo_ratio"]["demo"] == 19
+    assert con_intros["theory_demo_ratio"]["theory"] == 4
+    assert con_intros["theory_demo_ratio"]["demo"] + con_intros["theory_demo_ratio"]["theory"] == 23
+    os.environ["BOOK_LESSON_ONLY"] = "0"
+    try:
+        todo = informe_mod.construir_informe_de_calidad({
+            "status": "success",
+            "input": {"theory_book": {"modules": [{"lessons": extras + reales}]}},
+        })
+        assert todo["theory_demo_ratio"]["demo"] + todo["theory_demo_ratio"]["theory"] == 31
+    finally:
+        os.environ.pop("BOOK_LESSON_ONLY", None)
     por_fichero = informe_mod.construir_informe_de_calidad({
         "status": "success",
         "input": {

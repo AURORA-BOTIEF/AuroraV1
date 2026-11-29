@@ -34,6 +34,7 @@ from manual_context import select_manual_context, flatten_to_text
 from audience_adaptation import (
     asegurar_resultado_esperado,
     content_audience_block,
+    reparar_resultado_esperado,
     promover_teoria_a_demo,
     ratio_teoria_demo,
     resolve_audience_profile,
@@ -253,18 +254,30 @@ def is_spanish_course(course_data: dict) -> bool:
 
 
 def is_demo_lesson(lesson: dict) -> bool:
-    """Detect if a lesson is an instructor demo."""
+    """Detect if a lesson is an instructor demo.
+
+    ``LAB_KEEP_PRACTICE=1`` (default) does not let a leaked demo type or a
+    theory-to-demo conversion rename a practice. The title has to say that
+    the instructor will demonstrate.
+    """
     if not isinstance(lesson, dict):
         return False
+    lesson_title = str(lesson.get('title', '')).strip()
+    title_lower = lesson_title.lower()
+    if os.environ.get("LAB_KEEP_PRACTICE", "1") != "0" and re.match(
+        r"^(pr[aá]ctica|practica|laboratorio|lab|practice)\b",
+        lesson_title,
+        flags=re.IGNORECASE,
+    ):
+        return bool(re.search(r"instructor\s+dem(?:o|ue)str", title_lower))
     lesson_type = str(lesson.get('type', '')).strip().lower()
-    lesson_title = str(lesson.get('title', '')).strip().lower()
     if lesson_type in ['demo', 'demostracion', 'demostración']:
         return True
-    if 'demo' in lesson_title or 'demostración' in lesson_title or 'demostracion' in lesson_title:
+    if 'demo' in title_lower or 'demostración' in title_lower or 'demostracion' in title_lower:
         return True
-    if re.search(r'instructor\s+dem(?:o|ue)str', lesson_title):
+    if re.search(r'instructor\s+dem(?:o|ue)str', title_lower):
         return True
-    if 'instructor-led' in lesson_title:
+    if 'instructor-led' in title_lower:
         return True
     return False
 
@@ -465,7 +478,7 @@ def generate_batch_single_call(
     3. ## Referencia a la Demostración del Instructor (un bloque destacado aclarando que esta actividad es una demostración realizada por el instructor para que los alumnos observen, y que los pasos guiados y comandos se encuentran en la Guía de Laboratorio del Capítulo {module_number})
     4. ## Resumen de la Demostración (Contexto, conceptos demostrados por el instructor y duración estimada)
     5. ## Referencias Bibliográficas (enlaces https válidos)
-    6. ## Resultado esperado / ## Expected result (un cambio visible: valor, archivo, línea, estado o conteo)
+    6. ## Resultado esperado / ## Expected result — un criterio comprobable: un valor, un archivo, una línea, un estado o un conteo que el paso nombra. No escriba «funciona correctamente» ni «que demuestra que el concepto funciona correctamente».
 """
                 pasos_demo = lesson.get("demo_steps") or []
                 esperado_demo = lesson.get("expected_result") or ""
@@ -1428,6 +1441,7 @@ def lambda_handler(event, context):
                     {"title": lesson.get("lesson_title") or ""},
                     en_espanol=not str(outline_lang_raw or "es").lower().startswith("en"),
                 )
+                cuerpo_leccion = reparar_resultado_esperado(cuerpo_leccion)
             except Exception as repair_exc:
                 print(f"  ⚠️ Markdown repair skipped for {lesson_key}: {repair_exc}")
                 cuerpo_leccion = lesson['lesson_content']

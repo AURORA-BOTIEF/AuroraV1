@@ -22,6 +22,8 @@ UNMEASURABLE_PHRASE_RE = re.compile(
     r"\b5\s*(pruebas|tests)\s*genéric|"
     r"listo para producción|"
     r"ready for production|"
+    r"que demuestra que el concepto funciona correctamente|"
+    r"that shows (?:that )?the concept works correctly|"
     r"funciona correctamente|"
     r"\bproduction[- ]ready\b|"
     r"verifique que todo funcione|"

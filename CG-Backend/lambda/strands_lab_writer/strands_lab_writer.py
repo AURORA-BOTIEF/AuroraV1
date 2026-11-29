@@ -370,25 +370,44 @@ def es_titulo_de_practica(titulo: str) -> bool:
     ))
 
 
+def _el_titulo_dice_demo(titulo: str) -> bool:
+    """The syllabus title itself names an instructor demo."""
+    title = str(titulo or "").lower()
+    if title.startswith("demo") or title.startswith("demostración") or title.startswith("demostracion"):
+        return True
+    if re.search(r"\bdemo\b", title) or "demostración" in title or "demostracion" in title:
+        return True
+    if re.search(r"instructor\s+dem(?:o|ue)str", title):
+        return True
+    if "demostración realizada por el instructor" in title or "demostracion realizada por el instructor" in title:
+        return True
+    return False
+
+
 def is_demo_plan(lab_plan: dict) -> bool:
     """Determine if a lab plan is an instructor demo.
 
-    ``LAB_KEEP_PRACTICE=0`` lets a leaked ``is_demo`` flag rewrite a practice title.
-    A title that already names a demo stays a demo.
+    ``LAB_KEEP_PRACTICE=1`` (default) trusts the syllabus title. A practice
+    title stays a practice unless that title says the instructor will
+    demonstrate. A model scope or a leaked ``is_demo`` flag must not rename
+    the lab. ``LAB_KEEP_PRACTICE=0`` also trusts the scope and the flag.
     """
-    title = str(lab_plan.get('lab_title', '')).lower()
-    scope = str(lab_plan.get('scope', '')).lower()
-    if 'demo' in title or 'demostración' in title or 'demostracion' in title:
+    titulo = str(lab_plan.get("lab_title") or "")
+    if os.environ.get("LAB_KEEP_PRACTICE", "1") != "0":
+        if es_titulo_de_practica(titulo) and not re.search(
+            r"instructor\s+dem(?:o|ue)str", titulo, flags=re.IGNORECASE
+        ):
+            return False
+        return _el_titulo_dice_demo(titulo)
+    title = titulo.lower()
+    scope = str(lab_plan.get("scope") or "").lower()
+    if _el_titulo_dice_demo(titulo):
         return True
-    if re.search(r'instructor\s+dem(?:o|ue)str', title):
+    if "instructor-led demo" in scope or "demostración guiada" in scope or "demostración realizada por el instructor" in scope:
         return True
-    if 'instructor-led demo' in scope or 'demostración guiada' in scope or 'demostración realizada por el instructor' in scope:
+    if re.search(r"instructor\s+dem(?:o|ue)str", scope) or "instructor-led" in scope:
         return True
-    if re.search(r'instructor\s+dem(?:o|ue)str', scope) or 'instructor-led' in scope:
-        return True
-    if os.environ.get("LAB_KEEP_PRACTICE", "1") != "0" and es_titulo_de_practica(str(lab_plan.get("lab_title") or "")):
-        return False
-    if lab_plan.get('is_demo'):
+    if lab_plan.get("is_demo"):
         return True
     return False
 

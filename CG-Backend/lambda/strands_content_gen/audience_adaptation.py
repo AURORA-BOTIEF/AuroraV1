@@ -357,8 +357,8 @@ def _a_demo(lesson: dict) -> dict:
             f"The instructor presents \"{titulo}\" with a visible on-screen example."
         ),
         (
-            "El instructor señala el valor, el archivo, la línea de salida o el estado de la interfaz que demuestra el concepto. / "
-            "The instructor points out the value, file, output line, or UI state that demonstrates the concept."
+            "El instructor señala el valor, el archivo, la línea de salida o el estado de la interfaz que el paso nombra. / "
+            "The instructor points out the value, file, output line, or UI state the step names."
         ),
         (
             "Los alumnos confirman el resultado esperado antes de continuar. / "
@@ -366,8 +366,8 @@ def _a_demo(lesson: dict) -> dict:
         ),
     ]
     esperado = (
-        f"Resultado esperado: un cambio visible ligado a «{titulo}» (valor, archivo, línea, estado o conteo). / "
-        f"Expected result: a visible change tied to \"{titulo}\" (value, file, line, state, or count)."
+        f"Resultado esperado: queda visible un valor, un archivo, una línea, un estado o un conteo ligado a «{titulo}». / "
+        f"Expected result: a value, a file, a line, a state, or a count tied to \"{titulo}\" is visible."
     )
     nuevo["demo_steps"] = pasos
     nuevo["expected_result"] = esperado
@@ -440,20 +440,68 @@ def asegurar_resultado_esperado(markdown: str, lesson: dict, en_espanol: bool = 
     if en_espanol:
         bloque = (
             "\n\n## Resultado esperado\n\n"
-            f"El alumno observa un cambio visible de «{titulo}» "
-            "(un valor, un archivo, una línea, un estado o un conteo). / "
-            "The learner observes a visible change "
-            "(a value, a file, a line, a state, or a count).\n"
+            f"Queda visible un valor, un archivo, una línea, un estado o un conteo ligado a «{titulo}». / "
+            "A value, a file, a line, a state, or a count tied to the step is visible.\n"
         )
     else:
         bloque = (
             "\n\n## Expected result\n\n"
-            f"The learner observes a visible change from \"{titulo}\" "
-            "(a value, a file, a line, a state, or a count). / "
-            "El alumno observa un cambio visible "
-            "(un valor, un archivo, una línea, un estado o un conteo).\n"
+            f"A value, a file, a line, a state, or a count tied to \"{titulo}\" is visible. / "
+            "Queda visible un valor, un archivo, una línea, un estado o un conteo.\n"
         )
     return texto.rstrip() + bloque
+
+
+_VAGO_RESULTADO_RE = re.compile(
+    r"(?i)(?:"
+    r"que demuestra que el concepto funciona correctamente|"
+    r"that shows (?:that )?the concept works correctly|"
+    r"demuestra que el concepto funciona|"
+    r"funciona correctamente|"
+    r"works correctly"
+    r")"
+)
+_CRITERIO_RESULTADO = (
+    "Queda visible un valor, un archivo, una línea, un estado o un conteo que el paso nombra. / "
+    "A value, a file, a line, a state, or a count the step names is visible."
+)
+_SECCION_RESULTADO_RE = re.compile(
+    r"(?im)^(#{1,6}\s+.*(?:resultado esperado|expected result).*)$"
+)
+
+
+def reparar_resultado_esperado(markdown: str) -> str:
+    """Rewrite a vague expected-result section into a checkable criterion.
+
+    ``LESSON_RESULT_REPAIR=0`` leaves the lesson. Only the Resultado esperado /
+    Expected result section is changed. A failure returns the original text.
+    """
+    texto = markdown or ""
+    if os.environ.get("LESSON_RESULT_REPAIR", "1") == "0" or not texto:
+        return texto
+    try:
+        lineas = texto.splitlines()
+        salida = []
+        en_seccion = False
+        nivel = 0
+        for linea in lineas:
+            marca = _SECCION_RESULTADO_RE.match(linea)
+            if marca:
+                en_seccion = True
+                nivel = len(linea) - len(linea.lstrip("#"))
+                salida.append(linea)
+                continue
+            if en_seccion and re.match(r"^#{1,6}\s+", linea):
+                otro = len(linea) - len(linea.lstrip("#"))
+                if otro <= nivel:
+                    en_seccion = False
+            if en_seccion and linea.strip() and _VAGO_RESULTADO_RE.search(linea):
+                salida.append(_CRITERIO_RESULTADO)
+                continue
+            salida.append(linea)
+        return "\n".join(salida) + ("\n" if texto.endswith("\n") else "")
+    except Exception:
+        return texto
 
 
 def ratio_teoria_demo(lecciones) -> dict:

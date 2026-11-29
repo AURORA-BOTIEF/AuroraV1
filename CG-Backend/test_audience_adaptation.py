@@ -292,6 +292,36 @@ def test_una_practica_no_se_renombra_como_demo():
     assert not leccion["title"].lower().startswith("demo")
 
 
+def test_el_resultado_esperado_no_dice_que_el_concepto_funciona():
+    """QA4 lesson 4.4: the template and the repair use a checkable criterion."""
+    from audience_adaptation import promover_teoria_a_demo, reparar_resultado_esperado
+
+    os.environ.pop("THEORY_TO_DEMO", None)
+    os.environ.pop("LESSON_RESULT_REPAIR", None)
+    demo = promover_teoria_a_demo(
+        {"title": "Concepto de agente", "type": "concept"},
+        {"is_copilot_productivity": True},
+    )
+    assert "funciona correctamente" not in demo["expected_result"]
+    assert "demuestra que el concepto" not in demo["expected_result"]
+    assert "conteo" in demo["expected_result"]
+    cuerpo = (
+        "# 4.4 Concepto\n\n## Resultado Esperado\n\n"
+        "Un ejemplo visible que demuestra que el concepto funciona correctamente.\n\n"
+        "## Siguiente\n\nEl resto de la lección sigue.\n"
+    )
+    nuevo = reparar_resultado_esperado(cuerpo)
+    assert "funciona correctamente" not in nuevo
+    assert "que el paso nombra" in nuevo
+    assert "the step names" in nuevo
+    assert "El resto de la lección sigue." in nuevo
+    os.environ["LESSON_RESULT_REPAIR"] = "0"
+    try:
+        assert reparar_resultado_esperado(cuerpo) == cuerpo
+    finally:
+        os.environ.pop("LESSON_RESULT_REPAIR", None)
+
+
 def test_resultado_esperado_acepta_mayusculas():
     from audience_adaptation import asegurar_resultado_esperado
 
@@ -307,7 +337,8 @@ def test_una_demo_del_temario_recibe_resultado_esperado():
     cuerpo = "# 1.1 Demo: Copilot en Word\n\n## Objetivos de Aprendizaje\n\n- Observar.\n"
     nuevo = asegurar_resultado_esperado(cuerpo, {"title": "Demo: Copilot en Word"})
     assert "## Resultado esperado" in nuevo
-    assert "Expected result" in nuevo or "visible change" in nuevo
+    assert "conteo" in nuevo
+    assert "count" in nuevo
     otra = asegurar_resultado_esperado(nuevo, {"title": "Demo: Copilot en Word"})
     assert otra.count("## Resultado esperado") == 1
     teoria = asegurar_resultado_esperado("# Concepto\n", {"title": "Qué es un prompt"})

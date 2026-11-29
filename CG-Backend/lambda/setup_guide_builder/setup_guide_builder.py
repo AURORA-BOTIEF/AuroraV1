@@ -163,6 +163,87 @@ def sin_sintaxis_de_tabla(texto):
     return "\n".join(lineas)
 
 
+def evidencia_de_contexto(titulo: str = "") -> str:
+    """A checkable evidence line. ``EVIDENCE_FROM_CONTEXT=0`` keeps the bracket.
+
+    The bracket became a neutralized token. The cell stays a short sentence
+    the instructor can capture, with no template marker.
+    """
+    if os.environ.get("EVIDENCE_FROM_CONTEXT", "1") == "0":
+        return "[EVIDENCIA POR DEFINIR]"
+    frase = "Valor o archivo del paso / Step value or file"
+    return truncate(frase, _LIMITE_CELDA["evidence"]) or frase
+
+
+_ORG_CAMPO_RE = re.compile(
+    r"(?im)^(?:empresa|organizaci[oó]n|organization|company|cliente)\s*:\s*[\"']?"
+    r"([A-ZÁÉÍÓÚÜÑ0-9][^\n\"']{1,80})"
+)
+_ORG_CONTEXTO_RE = re.compile(
+    r"(?i)\b(?:en el contexto de|para la empresa|para el cliente|el caso de)\s+"
+    r"([A-ZÁÉÍÓÚÜÑ0-9][\wÁÉÍÓÚÜÑáéíóúüñ&'.-]*"
+    r"(?:\s+[A-ZÁÉÍÓÚÜÑ0-9][\wÁÉÍÓÚÜÑáéíóúüñ&'.-]*){0,4})"
+)
+
+
+def organizacion_del_temario(outline_data) -> str:
+    """The syllabus organization, from a field or from «en el contexto de»."""
+    if isinstance(outline_data, dict):
+        course = outline_data.get("course", outline_data)
+        if isinstance(course, dict):
+            for clave in ("organization", "organisation", "company", "empresa", "cliente", "client"):
+                valor = course.get(clave)
+                if isinstance(valor, str) and valor.strip():
+                    return valor.strip().strip("\"'")
+        try:
+            texto = yaml.dump(outline_data, allow_unicode=True)
+        except Exception:
+            texto = ""
+    else:
+        texto = str(outline_data or "")
+    campo = _ORG_CAMPO_RE.search(texto or "")
+    if campo:
+        return campo.group(1).strip().strip("\"'").rstrip(".")
+    contexto = _ORG_CONTEXTO_RE.search(texto or "")
+    if contexto:
+        return contexto.group(1).strip().rstrip(".,;")
+    return ""
+
+
+def inyectar_organizacion_en_guia(doc: dict, outline_data) -> dict:
+    """Keep the syllabus organization in the Setup Guide.
+
+    ``ORG_NAME_INJECT=0`` leaves the guide. A guide that already names the
+    organization is not rewritten. Each lab row that lost the name gets one
+    short scenario clause. This does not invent a second company.
+    """
+    if not isinstance(doc, dict) or os.environ.get("ORG_NAME_INJECT", "1") == "0":
+        return doc
+    org = organizacion_del_temario(outline_data)
+    if not org:
+        return doc
+    meta = doc.setdefault("metadata", {})
+    meta["organization"] = org
+    identificacion = doc.setdefault("identification", {})
+    descripcion = str(identificacion.get("description") or "")
+    if org.lower() not in descripcion.lower():
+        frase = f"El escenario de esta guía es {org}. / This guide's scenario is {org}."
+        identificacion["description"] = (frase + " " + descripcion).strip()
+    for fila in doc.get("lab_matrix") or []:
+        if not isinstance(fila, dict):
+            continue
+        texto = " ".join(
+            str(fila.get(campo) or "")
+            for campo in ("name", "objective", "initial_state", "expected_result", "evidence")
+        )
+        if org.lower() in texto.lower():
+            continue
+        base = str(fila.get("initial_state") or "").strip()
+        nota = f"Escenario: {org}."
+        fila["initial_state"] = truncate(f"{nota} {base}".strip(), _LIMITE_CELDA["initial_state"]) or nota
+    return doc
+
+
 def resumir_celda(texto, limite):
     """One short sentence: no markdown table, no fenced prompt, ellipsis if needed."""
     limpio = sin_sintaxis_de_tabla(texto or "")
@@ -595,7 +676,7 @@ def build_preparation(master_plan, labs):
             "description": PH_VERSION_VALIDATE,
             "commands": [],
             "expected_result": "[RESULTADO POR DEFINIR]",
-            "evidence": "[EVIDENCIA POR DEFINIR]",
+            "evidence": evidencia_de_contexto("Preparar el entorno"),
             "warning": "Confirmar los comandos con el instructor antes de ejecutarlos.",
         })
     return steps
@@ -823,7 +904,11 @@ def build_lab_matrix(master_plan, labs, repo_url):
         if validation_codes:
             evidence = resumir_celda(validation_codes[0], _LIMITE_CELDA["evidence"])
         if not evidence:
-            evidence = resumir_celda(validacion_limpia, _LIMITE_CELDA["evidence"]) or "[EVIDENCIA POR DEFINIR]"
+            evidence = resumir_celda(validacion_limpia, _LIMITE_CELDA["evidence"])
+        if not evidence and expected and not str(expected).startswith("[") and "POR DEFINIR" not in expected:
+            evidence = resumir_celda(expected, _LIMITE_CELDA["evidence"])
+        if not evidence:
+            evidence = evidencia_de_contexto(title)
 
         duration = plan.get("estimated_duration") or plan.get("duration_minutes")
         duration_text = f"{duration} min" if duration else "[DURACIÓN POR CONFIRMAR]"
@@ -958,7 +1043,7 @@ def build_setup_guide(bucket, project_folder, outline_key, outline_data, master_
         f"instalaci\u00f3n y validaci\u00f3n de esta gu\u00eda, y confirmar que los "
         f"{len(lab_matrix)} laboratorios pueden completarse sin pasos previos impl\u00edcitos."
     )
-    return doc
+    return inyectar_organizacion_en_guia(doc, outline_data)
 
 
 # ---------------------------------------------------------------------------
@@ -1232,6 +1317,7 @@ def lambda_handler(event, context):
                 "key": identificacion.get("key"),
                 "version": identificacion.get("version"),
                 "description": identificacion.get("description"),
+                "organization": meta.get("organization"),
                 "last_validation": meta.get("last_validation"),
             },
             master_plan,

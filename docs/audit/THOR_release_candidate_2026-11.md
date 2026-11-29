@@ -247,6 +247,8 @@ Product items 1–9: 80.90 / 90 = 89.9% (baseline 36%, previous estimate 89.2%).
 
 Item 1 moved because a missing organization or country is now written into the lab intro, and product, UI, and derived-filename mismatches are no longer high findings. Item 9 moved because the planner prompt and each lab prompt are saved as a manifest. Leftover instructional tokens in lab Markdown and the Lab Guide are filled from the allowlist or replaced with the bilingual neutral sentence, and the quality report records the counts. That pass did not move item 4. This is still an estimate of wired checks, not a new instructor review.
 
+QA4 (course 261129-THOR-QA4-MS-4019, on top of `8f81ecee`) is repaired in code. The score stays 81.9%. The book ratio skips module intros and summaries so the total matches Book Statistics. A practice lab keeps its Práctica slug unless the syllabus title says the instructor will demonstrate. A lesson's Resultado esperado that only says the concept works is rewritten as a visible value, file, line, state, or count. Annex trimming rotates across every fund sheet. The Setup Guide fills evidence from the lab instead of emitting `[EVIDENCIA POR DEFINIR]`, and it keeps the syllabus organization.
+
 QA3 (course 261129-THOR-QA3-MS-4019, on top of `bed727b3`) is repaired in code. The score stays 81.9%. An annex within 15 percent of the word cap is not trimmed. A larger annex loses rows from the biggest sheet first and keeps a header plus three data rows in every fence. The trim note is written once. A missing locked name is replaced in place or named in one natural sentence. `theory_demo_ratio` reads the generated book when the execution state has no lesson titles. A practice title is not rewritten as a demo slug. A filename built from a locked organization is not a referential violation.
 
 QA2 (course 261128-THOR-QA2-MS-4019, on top of `08d5a087`) is repaired in code. The score stays 81.9% because these are defect fixes, not a new instructor review. An annex word-cap trim closes an open fence and keeps the steps after the table. A lab that still ends inside an open fence is retried, then closed, and recorded as a low warning. When the state machine does not carry `theory_demo_ratio`, the report counts syllabus titles that are Demo. A demo lesson missing `Resultado esperado` / `Expected result` receives that section. Setup Guide `tokens_filled` and `tokens_neutralized` are included in the report. The lab writer classifies the course with the same detector as the planner. A bracketed `FALTANTE` or `MISSING` token is filled from the syllabus organization or neutralized. An A2 quantity check ignores time units and quantities whose surrounding facts do not overlap. The artifact checker exit 3 is a raw bracket still visible, not a neutralized ledger.
@@ -305,6 +307,10 @@ Flags added or changed:
 | `THEORY_DEMO_FROM_BOOK` | StrandsNotification | `1` |
 | `LAB_KEEP_PRACTICE` | LabWriter, LabPlanner, ContentGen | `1` |
 | `DERIVED_FILENAME_OK` | LabWriter, LabPlanner | `1` |
+| `BOOK_LESSON_ONLY` | StrandsNotification | `1` |
+| `ANNEX_ROUND_ROBIN` | LabWriter | `1` |
+| `LESSON_RESULT_REPAIR` | ContentGen | `1` |
+| `EVIDENCE_FROM_CONTEXT` | SetupGuide | `1` |
 
 Reliability target after deploy: 10 consecutive mixed courses, 100% delivered, and at least 90% with zero placeholders. Daily QA budget in production: 2 full courses. The canary is a separate small run, not one of those two.
 

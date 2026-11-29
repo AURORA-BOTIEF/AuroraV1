@@ -100,6 +100,55 @@ def _contexto(matriz):
     }
 
 
+def test_la_evidencia_sale_del_contexto_y_el_organismo_se_queda():
+    """QA4: no [EVIDENCIA POR DEFINIR], and the syllabus org stays in the guide."""
+    modulo = _modulo()
+    os.environ.pop("EVIDENCE_FROM_CONTEXT", None)
+    os.environ.pop("ORG_NAME_INJECT", None)
+    plan = {
+        "lab_plans": [
+            {
+                "lab_id": "02-00-01",
+                "lab_title": "Fondos",
+                "estimated_duration": 20,
+                "objectives": ["Revisar el fondo"],
+                "expected_outcomes": [],
+                "prerequisites": [],
+            },
+            {
+                "lab_id": "02-00-02",
+                "lab_title": "Agente",
+                "estimated_duration": 20,
+                "objectives": ["Crear el agente"],
+                "expected_outcomes": ["El agente queda guardado"],
+                "prerequisites": [],
+            },
+        ]
+    }
+    matriz = modulo.build_lab_matrix(plan, {}, "https://example.invalid/curso")
+    assert len(matriz) == 2
+    for fila in matriz:
+        assert "[EVIDENCIA POR DEFINIR]" not in fila["evidence"]
+        assert "Valor o archivo" in fila["evidence"] or "agente queda guardado" in fila["evidence"].lower() or "Agente queda" in fila["evidence"]
+    preparacion = modulo.build_preparation({}, {})
+    assert "[EVIDENCIA POR DEFINIR]" not in preparacion[0]["evidence"]
+    outline = {"course": {"title": "MS-4019", "description": "En el contexto de CIBEST CAPITAL, seis fondos."}}
+    modulo.repo_exists = lambda url: False
+    doc = modulo.build_setup_guide("bucket", "curso", "outline.yaml", outline, plan, {})
+    texto = str(doc)
+    assert texto.lower().count("cibest") >= 2
+    assert "[EVIDENCIA POR DEFINIR]" not in texto
+    os.environ["ORG_NAME_INJECT"] = "0"
+    os.environ["EVIDENCE_FROM_CONTEXT"] = "0"
+    try:
+        apagada = modulo.build_setup_guide("bucket", "curso", "outline.yaml", outline, plan, {})
+        assert "El escenario de esta guía es CIBEST CAPITAL" not in str(apagada["identification"]["description"])
+        assert any("[EVIDENCIA POR DEFINIR]" in fila["evidence"] for fila in apagada["lab_matrix"])
+    finally:
+        os.environ.pop("ORG_NAME_INJECT", None)
+        os.environ.pop("EVIDENCE_FROM_CONTEXT", None)
+
+
 def test_la_celda_de_lab_cabe_y_los_campos_sucios_se_resumen():
     modulo = _modulo()
     matriz = modulo.build_lab_matrix(_plan(), {"01-00-01": _LAB}, "https://example.invalid/curso")

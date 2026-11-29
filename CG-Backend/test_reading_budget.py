@@ -269,6 +269,36 @@ def test_513_palabras_no_vacian_las_hojas_y_la_nota_sale_una_vez():
         assert f"```text\n\n```" not in otra
 
 
+def test_el_recorte_reparte_filas_entre_los_seis_fondos():
+    """QA4: one fence must not eat funds D–F. Every fund keeps a data row."""
+    modulo = _lectura()
+    os.environ.pop("ANNEX_PROPORTIONAL", None)
+    os.environ.pop("ANNEX_ROUND_ROBIN", None)
+    os.environ.pop("ANNEX_MIN_ROWS", None)
+    bloques = []
+    for letra in "ABCDEF":
+        filas = "\n".join(
+            [f"Fondo {letra}", "ticker,nav"]
+            + [f"F{letra}{n},1{n}" for n in range(12)]
+        )
+        bloques.append(filas)
+    anexo = "```text\n" + "\n\n".join(bloques) + "\n```\n"
+    lab = (
+        "# Lab 02-00-01\n\n## Descripcion General\nSeis fondos.\n\n"
+        "## Anexo (datos ficticios)\n\n"
+        + anexo
+    )
+    os.environ["LAB_ANNEX_MAX_WORDS"] = "80"
+    try:
+        recortado = modulo.recortar_a_presupuesto(lab, 55)
+    finally:
+        os.environ.pop("LAB_ANNEX_MAX_WORDS", None)
+    for letra in "ABCDEF":
+        assert f"Fondo {letra}" in recortado
+        assert f"F{letra}0,10" in recortado
+    assert recortado.count("```") % 2 == 0
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     pruebas = [

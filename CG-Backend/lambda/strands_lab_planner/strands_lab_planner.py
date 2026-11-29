@@ -607,8 +607,8 @@ def _heredar_del_temario(lab_plan: dict, original_lab: dict) -> None:
     lab_plan['context_topics'] = original_lab.get('context_topics') or []
     lab_plan['lesson_title'] = original_lab.get('lesson_title') or ''
     lab_plan['module_title'] = original_lab.get('module_title') or ''
-    if original_lab.get('is_demo'):
-        lab_plan['is_demo'] = True
+    # The outline decides. A model flag must not survive a practice title.
+    lab_plan['is_demo'] = bool(original_lab.get('is_demo'))
 
 
 def build_fallback_lab_plans_from_outline(
@@ -627,7 +627,9 @@ def build_fallback_lab_plans_from_outline(
             continue
         duration = int(lab.get("duration_minutes") or 30)
         title = lab.get("lab_title") or "Lab"
-        is_demo = bool(lab.get("is_demo")) or is_demo_activity(title)
+        is_demo = is_demo_activity(title)
+        if os.environ.get("LAB_KEEP_PRACTICE", "1") == "0":
+            is_demo = bool(lab.get("is_demo")) or is_demo
         if is_demo:
             title = ensure_demo_title(title)
         lesson_title = lab.get("lesson_title") or ""

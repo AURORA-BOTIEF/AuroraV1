@@ -302,6 +302,38 @@ def _ratio_de_lista(titulos: list, fuente: str) -> dict:
     }
 
 
+def _es_seccion_fuera_de_leccion(leccion, titulo: str) -> bool:
+    """Module intros and generated sections are not lessons.
+
+    ``BOOK_LESSON_ONLY=0`` counts every entry. Book Statistics is the lesson
+    count; intros (``is_intro``) and summaries must not inflate it.
+    """
+    if os.environ.get("BOOK_LESSON_ONLY", "1") == "0":
+        return False
+    if isinstance(leccion, dict) and (
+        leccion.get("is_intro")
+        or leccion.get("is_summary")
+        or leccion.get("isSpecialSection")
+        or leccion.get("is_special")
+    ):
+        return True
+    nombre = str(titulo or "").strip().lower()
+    if nombre.startswith((
+        "resumen del capítulo",
+        "resumen del capitulo",
+        "chapter summary",
+        "book statistics",
+    )):
+        return True
+    numero = leccion.get("lesson_number") if isinstance(leccion, dict) else None
+    if nombre in {"introducción", "introduccion", "introduction"} and numero in (0, "0", None):
+        return True
+    fichero = str((leccion or {}).get("filename") or "").lower() if isinstance(leccion, dict) else ""
+    if "lesson-0-intro" in fichero or "lesson-summary" in fichero:
+        return True
+    return False
+
+
 def _titulos_del_libro(libro: dict) -> list:
     titulos = []
     for modulo in (libro or {}).get("modules") or []:
@@ -309,9 +341,14 @@ def _titulos_del_libro(libro: dict) -> list:
             continue
         for leccion in modulo.get("lessons") or []:
             if isinstance(leccion, dict):
-                titulos.append(str(leccion.get("title") or leccion.get("lesson_title") or ""))
+                titulo = str(leccion.get("title") or leccion.get("lesson_title") or "")
             elif isinstance(leccion, str):
-                titulos.append(leccion)
+                titulo = leccion
+            else:
+                continue
+            if _es_seccion_fuera_de_leccion(leccion if isinstance(leccion, dict) else None, titulo):
+                continue
+            titulos.append(titulo)
     return titulos
 
 
