@@ -2185,6 +2185,12 @@ def auditar_laboratorio(
         if declarado or creacion:
             conocidos.update(claves)
             continue
+        if _fichero_derivado_del_temario(
+            referente.get("valor") or "",
+            fuentes if temario is None else temario,
+        ):
+            conocidos.update(claves)
+            continue
         candidatos.append(referente)
 
     violaciones: list[dict] = []
@@ -3905,14 +3911,41 @@ def _escanear_sin_etiqueta(texto: str, bolsa: dict) -> None:
             _añadir_entidad(bolsa, lugar, "lugar", match.start(), False)
 
 
-def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = True) -> str:
-    """One deterministic pass: put the syllabus name back, or name the omission.
+def _fichero_derivado_del_temario(valor: str, temario: str) -> bool:
+    """A workbook named from a locked organization is not an invented file.
 
-    ``A2E_REPAIR=0`` leaves the guide untouched. Leftover findings stay warnings.
+    ``DERIVED_FILENAME_OK=0`` leaves those names as ordinary B1 findings.
+    ``CIBEST_Fondos_Multiactivo_Lab.xlsx`` is allowed when the syllabus locks
+    CIBEST. ``Northstar_Fondos.xlsx`` is not.
+    """
+    if os.environ.get("DERIVED_FILENAME_OK", "1") == "0":
+        return False
+    if not valor or not _FICHERO_RE.search(valor):
+        return False
+    try:
+        anclajes = extraer_anclajes(temario or "")
+    except Exception:
+        return False
+    for entidad in anclajes.get("entidades") or []:
+        if _derivado_de_anclaje(valor, entidad.get("nombre") or ""):
+            return True
+    return False
+
+
+def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = True) -> str:
+    """One deterministic pass: put the syllabus name back where the wrong one sits.
+
+    ``A2E_REPAIR=0`` leaves the guide untouched. ``A2E_INLINE=1`` (default)
+    replaces a swapped name in place and, if names are still missing, adds at
+    most one natural sentence. It does not write "El temario fija este nombre".
+    ``A2E_INLINE=0`` keeps one meta sentence per missing name. Leftover
+    findings stay warnings.
     """
     if os.environ.get("A2E_REPAIR", "1") == "0":
         return markdown or ""
     texto = markdown or ""
+    en_linea = os.environ.get("A2E_INLINE", "1") != "0"
+    omitidos: list[str] = []
     for hallazgo in auditar_anclajes(temario or "", texto):
         if hallazgo.get("confianza") != "alta":
             continue
@@ -3925,6 +3958,10 @@ def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = Tru
                 texto = texto.replace(obtenido, esperado, 1)
             continue
         if hallazgo.get("detalle") == "omision" and esperado not in texto:
+            if en_linea:
+                if esperado not in omitidos:
+                    omitidos.append(esperado)
+                continue
             if en_espanol:
                 nota = (
                     f"\n\nEl temario fija este nombre: {esperado}. "
@@ -3936,6 +3973,18 @@ def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = Tru
                     f"/ El temario fija este nombre: {esperado}.\n"
                 )
             texto = texto.rstrip() + nota
+    if (
+        en_linea
+        and omitidos
+        and "Esta práctica usa" not in texto
+        and "This practice uses" not in texto
+    ):
+        lista = ", ".join(omitidos)
+        if en_espanol:
+            nota = f"\n\nEsta práctica usa {lista}. / This practice uses {lista}.\n"
+        else:
+            nota = f"\n\nThis practice uses {lista}. / Esta práctica usa {lista}.\n"
+        texto = texto.rstrip() + nota
     return texto
 
 

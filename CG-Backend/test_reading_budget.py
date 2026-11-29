@@ -222,6 +222,53 @@ def test_el_recorte_del_anexo_cierra_la_valla_y_conserva_el_resto():
     assert "```text" in recortado
 
 
+def _hoja(nombre, filas):
+    cuerpo = "\n".join([f"columna {nombre}"] + [f"dato {nombre} {n} extra" for n in range(filas)])
+    return f"### {nombre}\n\n```text\n{cuerpo}\n```\n"
+
+
+def test_513_palabras_no_vacian_las_hojas_y_la_nota_sale_una_vez():
+    """QA3: 513 words against a 500 cap stays, and a real trim never empties a sheet."""
+    modulo = _lectura()
+    os.environ.pop("ANNEX_PROPORTIONAL", None)
+    os.environ.pop("ANNEX_WORD_TOLERANCE", None)
+    hojas = "".join(_hoja(f"Fondo {letra}", 16) for letra in "ABCDEF")
+    justo = (
+        "# Lab 02-00-01\n\n## Descripcion General\nSeis fondos.\n\n"
+        "## Anexo (datos ficticios)\n\n"
+        + hojas
+    )
+    palabras = modulo.contar_palabras(justo.split("## Anexo", 1)[1], incluir_cercas=True)
+    assert 500 < palabras <= 575, palabras
+    os.environ["LAB_ANNEX_MAX_WORDS"] = "500"
+    try:
+        intacto = modulo.recortar_a_presupuesto(justo, 55)
+    finally:
+        os.environ.pop("LAB_ANNEX_MAX_WORDS", None)
+    assert "El anexo se recortó" not in intacto
+    assert intacto.count("```text") == 6
+    for letra in "ABCDEF":
+        assert f"dato Fondo {letra} 0" in intacto
+
+    grande = (
+        "# Lab 02-00-01\n\n## Descripcion General\nSeis fondos.\n\n"
+        "## Anexo (datos ficticios)\n\n"
+        + _hoja("Fondo A", 40)
+        + "".join(_hoja(f"Fondo {letra}", 4) for letra in "BCDEF")
+    )
+    os.environ["LAB_ANNEX_MAX_WORDS"] = "80"
+    try:
+        recortado = modulo.recortar_a_presupuesto(grande, 55)
+        otra = modulo.recortar_a_presupuesto(recortado, 55)
+    finally:
+        os.environ.pop("LAB_ANNEX_MAX_WORDS", None)
+    assert otra.count("El anexo se recortó al tope de palabras") == 1
+    assert otra.count("```text") == 6
+    for letra in "BCDEF":
+        assert f"dato Fondo {letra} 2" in otra
+        assert f"```text\n\n```" not in otra
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     pruebas = [

@@ -361,10 +361,21 @@ def call_gemini_agent(prompt: str, api_key: str, model_id: str = "gemini-3.5-fla
     raise last_err
 
 
+def es_titulo_de_practica(titulo: str) -> bool:
+    """A practice title keeps its name. A demo conversion must not rename it."""
+    return bool(re.match(
+        r"^(pr[aá]ctica|practica|laboratorio|lab|practice)\b",
+        (titulo or "").strip(),
+        flags=re.IGNORECASE,
+    ))
+
+
 def is_demo_plan(lab_plan: dict) -> bool:
-    """Determine if a lab plan is an instructor demo."""
-    if lab_plan.get('is_demo'):
-        return True
+    """Determine if a lab plan is an instructor demo.
+
+    ``LAB_KEEP_PRACTICE=0`` lets a leaked ``is_demo`` flag rewrite a practice title.
+    A title that already names a demo stays a demo.
+    """
     title = str(lab_plan.get('lab_title', '')).lower()
     scope = str(lab_plan.get('scope', '')).lower()
     if 'demo' in title or 'demostración' in title or 'demostracion' in title:
@@ -374,6 +385,10 @@ def is_demo_plan(lab_plan: dict) -> bool:
     if 'instructor-led demo' in scope or 'demostración guiada' in scope or 'demostración realizada por el instructor' in scope:
         return True
     if re.search(r'instructor\s+dem(?:o|ue)str', scope) or 'instructor-led' in scope:
+        return True
+    if os.environ.get("LAB_KEEP_PRACTICE", "1") != "0" and es_titulo_de_practica(str(lab_plan.get("lab_title") or "")):
+        return False
+    if lab_plan.get('is_demo'):
         return True
     return False
 

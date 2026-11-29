@@ -34,6 +34,22 @@ def test_planner_is_demo_activity():
     assert strands_lab_planner.is_demo_activity("El instructor demuestra Intelligent Recap", "") is True
 
 
+def test_una_practica_sin_demo_del_instructor_conserva_el_nombre():
+    """QA3: a leaked demo type must not turn Práctica: Creación into a demo slug."""
+    titulo = "Práctica: Creación de agentes con Copilot"
+    os.environ.pop("LAB_KEEP_PRACTICE", None)
+    assert strands_lab_planner.is_demo_activity(titulo, "demo") is False
+    assert strands_lab_writer.is_demo_plan({"lab_title": titulo, "is_demo": True}) is False
+    final = titulo
+    slug = "-".join(
+        "".join(c if c.isalnum() or c.isspace() else "" for c in final.lower()).split()
+    )
+    assert slug.startswith("práctica")
+    assert not slug.startswith("demo")
+    instructor = "Práctica: El instructor demostrará cómo obtener acuerdos"
+    assert strands_lab_planner.is_demo_activity(instructor, "") is True
+
+
 def test_planner_ensure_demo_title():
     assert strands_lab_planner.ensure_demo_title("Demo: Configuración") == "Demo: Configuración"
     assert strands_lab_planner.ensure_demo_title("Demostración: Configuración") == "Demo: Configuración"

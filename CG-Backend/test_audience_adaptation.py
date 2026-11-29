@@ -280,6 +280,26 @@ def test_planner_master_plan_prompt_includes_audience():
     assert "fewer steps" in prompts[0].lower()
 
 
+def test_una_practica_no_se_renombra_como_demo():
+    from audience_adaptation import promover_teoria_a_demo
+
+    os.environ.pop("THEORY_TO_DEMO", None)
+    leccion = promover_teoria_a_demo(
+        {"title": "Práctica: Creación de agentes", "type": "lesson"},
+        {"is_copilot_productivity": True},
+    )
+    assert leccion["title"].startswith("Práctica")
+    assert not leccion["title"].lower().startswith("demo")
+
+
+def test_resultado_esperado_acepta_mayusculas():
+    from audience_adaptation import asegurar_resultado_esperado
+
+    os.environ.pop("DEMO_EXPECTED_RESULT", None)
+    cuerpo = "# Demo: Copilot\n\n## Resultado Esperado\n\nLa tabla muestra tres filas.\n"
+    assert asegurar_resultado_esperado(cuerpo, {"title": "Demo: Copilot"}) == cuerpo
+
+
 def test_una_demo_del_temario_recibe_resultado_esperado():
     from audience_adaptation import asegurar_resultado_esperado
 

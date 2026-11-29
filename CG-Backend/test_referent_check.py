@@ -4158,6 +4158,38 @@ def test_b5_compara_el_sistema_con_el_temario():
     )
 
 
+def test_un_fichero_derivado_de_cibest_no_rompe_la_integridad():
+    """QA3: CIBEST_Fondos_Multiactivo_Lab.xlsx is the locked org, not an invented file."""
+    lab = (
+        "### Paso 1: Abrir\n"
+        "1. Abra `CIBEST_Fondos_Multiactivo_Lab.xlsx` y confirme los seis fondos.\n"
+        "El escenario se sitúa en El Salvador.\n"
+    )
+    informe = auditar_laboratorio(lab, _TEMARIO_CIBEST, temario=_TEMARIO_CIBEST)
+    assert not any("CIBEST_Fondos" in str(v.get("valor")) for v in informe["violaciones"]), informe["violaciones"]
+    ajeno = lab.replace("CIBEST_Fondos_Multiactivo_Lab.xlsx", "Northstar_Fondos.xlsx")
+    marcado = auditar_laboratorio(ajeno, _TEMARIO_CIBEST, temario=_TEMARIO_CIBEST)
+    assert any("Northstar_Fondos.xlsx" in str(v.get("valor")) for v in marcado["violaciones"])
+
+
+def test_la_reparacion_no_escribe_la_frase_meta_del_temario():
+    """QA3: six locked names must not become six student-facing meta sentences."""
+    temario = "El instructor muestra Agent Builder y Copilot Studio en la sesión."
+    lab = "## Descripcion General\n\n### Paso 1: Abrir\n1. Abra la aplicación.\n"
+    os.environ.pop("A2E_INLINE", None)
+    reparada = reparar_anclajes_en_guia(lab, temario)
+    assert "El temario fija este nombre" not in reparada
+    assert "The syllabus fixes this name" not in reparada
+    assert reparada.count("Esta práctica usa") <= 1
+    os.environ["A2E_INLINE"] = "0"
+    try:
+        antigua = reparar_anclajes_en_guia(lab, temario)
+    finally:
+        os.environ.pop("A2E_INLINE", None)
+    if "Agent Builder" in antigua or "Copilot Studio" in antigua:
+        assert "El temario fija este nombre" in antigua or "Esta práctica usa" in reparada
+
+
 def test_a2e_un_producto_o_un_fichero_derivado_no_es_un_reemplazo():
     """MS-4019: Power Platform and CIBEST_CAPITAL_fondos.xlsx are not a new company."""
     lab = (

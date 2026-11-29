@@ -487,6 +487,41 @@ def test_el_writer_clasifica_ms4019_como_el_planner():
     assert modulo.GOLDEN_LAB_SECTION_MARKER in seccion
 
 
+def test_el_ratio_sale_del_libro_cuando_el_evento_no_trae_titulos():
+    """QA3: NotifyCompletion has lesson_count only. Count Demo titles in the book."""
+    informe_mod = _cargar(
+        "quality_report_libro",
+        os.path.join(_AQUI, "lambda", "quality_report.py"),
+    )
+    os.environ.pop("THEORY_DEMO_FROM_BOOK", None)
+    lecciones = [{"title": f"Demo: Leccion {indice}"} for indice in range(17)]
+    lecciones += [{"title": f"Concepto {indice}"} for indice in range(6)]
+    event = {
+        "status": "success",
+        "input": {
+            "lesson_count": 23,
+            "theory_book": {"modules": [{"module_number": 1, "lessons": lecciones}]},
+        },
+    }
+    informe = informe_mod.construir_informe_de_calidad(event)
+    assert informe["theory_demo_ratio"]["demo"] == 17
+    assert informe["theory_demo_ratio"]["theory"] == 6
+    assert informe["theory_demo_ratio"]["source"] == "book_titles"
+    por_fichero = informe_mod.construir_informe_de_calidad({
+        "status": "success",
+        "input": {
+            "lesson_count": 2,
+            "lesson_filenames": [
+                "module-3-lesson-2-demo-creacion.md",
+                "module-3-lesson-3-practica-creacion.md",
+            ],
+        },
+    })
+    assert por_fichero["theory_demo_ratio"]["demo"] == 1
+    assert por_fichero["theory_demo_ratio"]["theory"] == 1
+    assert por_fichero["theory_demo_ratio"]["source"] == "lesson_files"
+
+
 def test_el_ratio_cuenta_los_titulos_demo_del_temario():
     informe_mod = _cargar(
         "quality_report_titulos",

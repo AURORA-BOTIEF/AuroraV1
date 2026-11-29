@@ -282,6 +282,99 @@ def _ratio_de_titulos(datos: dict) -> dict:
     }
 
 
+def _ratio_de_lista(titulos: list, fuente: str) -> dict:
+    teoria = 0
+    demo = 0
+    for titulo in titulos:
+        if not titulo:
+            continue
+        if _es_titulo_demo(titulo):
+            demo += 1
+        else:
+            teoria += 1
+    total = teoria + demo
+    return {
+        "theory": teoria,
+        "demo": demo,
+        "demo_share": round(demo / total, 2) if total else 0,
+        "label": f"{demo} demos / {teoria} teoría. / {demo} demos / {teoria} theory.",
+        "source": fuente,
+    }
+
+
+def _titulos_del_libro(libro: dict) -> list:
+    titulos = []
+    for modulo in (libro or {}).get("modules") or []:
+        if not isinstance(modulo, dict):
+            continue
+        for leccion in modulo.get("lessons") or []:
+            if isinstance(leccion, dict):
+                titulos.append(str(leccion.get("title") or leccion.get("lesson_title") or ""))
+            elif isinstance(leccion, str):
+                titulos.append(leccion)
+    return titulos
+
+
+def _libro_del_evento(datos: dict) -> dict:
+    """Book JSON already on the event, or Generated_Course_Book_data.json in S3.
+
+    ``THEORY_DEMO_FROM_BOOK=0`` skips this. A missing file or missing
+    credentials leaves the ratio unchanged. It never fails the report.
+    """
+    if os.environ.get("THEORY_DEMO_FROM_BOOK", "1") == "0":
+        return {}
+    libro = datos.get("theory_book")
+    if isinstance(libro, dict) and libro.get("modules"):
+        return libro
+    clave = str(datos.get("theory_book_json_key") or "")
+    bucket = str(datos.get("course_bucket") or "")
+    if not clave or not bucket:
+        return {}
+    try:
+        import boto3
+        cuerpo = boto3.client("s3").get_object(Bucket=bucket, Key=clave)["Body"].read()
+        cargado = json.loads(cuerpo)
+    except Exception:
+        return {}
+    return cargado if isinstance(cargado, dict) else {}
+
+
+def _es_fichero_demo(nombre: str) -> bool:
+    base = str(nombre or "").rsplit("/", 1)[-1].lower()
+    if base.startswith("demo"):
+        return True
+    return bool(re.search(r"lesson-\d+-demo(?:-|\.)", base))
+
+
+def _nombres_de_lecciones(datos: dict) -> list:
+    """Lesson file names already listed, or the lessons/ prefix in S3."""
+    if os.environ.get("THEORY_DEMO_FROM_BOOK", "1") == "0":
+        return []
+    nombres = [
+        str(item)
+        for item in (datos.get("lesson_filenames") or [])
+        if item
+    ]
+    if nombres:
+        return nombres
+    bucket = str(datos.get("course_bucket") or "")
+    project = str(datos.get("project_folder") or "").strip("/")
+    if not bucket or not project:
+        return []
+    try:
+        import boto3
+        respuesta = boto3.client("s3").list_objects_v2(
+            Bucket=bucket, Prefix=f"{project}/lessons/"
+        )
+    except Exception:
+        return []
+    return [
+        str(item.get("Key") or "")
+        for item in respuesta.get("Contents") or []
+        if str(item.get("Key") or "").endswith(".md")
+    ]
+
+
 def _ratio_del_evento(datos: dict) -> dict:
     acum = {"theory": 0, "demo": 0}
     _sumar_ratio(datos, acum, set())
@@ -292,6 +385,15 @@ def _ratio_del_evento(datos: dict) -> dict:
         por_titulo = _ratio_de_titulos(datos)
         if por_titulo["theory"] + por_titulo["demo"]:
             return por_titulo
+        titulos_libro = _titulos_del_libro(_libro_del_evento(datos))
+        if any(titulos_libro):
+            return _ratio_de_lista(titulos_libro, "book_titles")
+        ficheros = _nombres_de_lecciones(datos)
+        if ficheros:
+            return _ratio_de_lista(
+                ["Demo: " + nombre if _es_fichero_demo(nombre) else nombre for nombre in ficheros],
+                "lesson_files",
+            )
     return {
         "theory": teoria,
         "demo": demo,

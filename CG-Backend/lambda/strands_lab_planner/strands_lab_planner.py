@@ -192,10 +192,15 @@ def recover_yaml_unquoted_scalars(yaml_content: str) -> str:
 
 
 def is_demo_activity(title: str, item_type: str = "") -> bool:
-    """Check if an activity/lesson is an instructor demonstration/demo."""
+    """Check if an activity/lesson is an instructor demonstration/demo.
+
+    ``LAB_KEEP_PRACTICE=1`` (default) does not let a leaked demo type rename a
+    plain practice. A title that already says the instructor will demonstrate
+    stays a demo. ``LAB_KEEP_PRACTICE=0`` trusts the type first.
+    """
     t_lower = (title or "").lower().strip()
     type_lower = (item_type or "").lower().strip()
-    if type_lower in ['demo', 'demostracion', 'demostración']:
+    if os.environ.get("LAB_KEEP_PRACTICE", "1") == "0" and type_lower in ['demo', 'demostracion', 'demostración']:
         return True
     if t_lower.startswith('demo') or t_lower.startswith('demostración') or t_lower.startswith('demostracion'):
         return True
@@ -212,6 +217,14 @@ def is_demo_activity(title: str, item_type: str = "") -> bool:
     if re.search(r'instructor\s+dem(?:o|ue)str', t_lower):
         return True
     if 'demostración realizada por el instructor' in t_lower or 'demostracion realizada por el instructor' in t_lower:
+        return True
+    if os.environ.get("LAB_KEEP_PRACTICE", "1") != "0" and re.match(
+        r"^(pr[aá]ctica|practica|laboratorio|lab|practice)\b",
+        (title or "").strip(),
+        flags=re.IGNORECASE,
+    ):
+        return False
+    if type_lower in ['demo', 'demostracion', 'demostración']:
         return True
     return False
 

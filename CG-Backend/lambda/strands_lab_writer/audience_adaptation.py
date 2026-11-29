@@ -329,6 +329,8 @@ AUDIENCE ADAPTATION (business course, 8h or less)
 def _ya_es_practica(lesson: dict) -> bool:
     tipo = str(lesson.get("type") or lesson.get("lesson_type") or "").lower()
     titulo = str(lesson.get("title") or "").lower()
+    if re.match(r"^(pr[aá]ctica|practica|laboratorio|lab|practice)\b", titulo):
+        return True
     if tipo in {
         "demo", "demostracion", "demostración", "lab", "practice", "activity",
         "lab_activity", "laboratorio", "práctica", "practica",
@@ -406,7 +408,7 @@ def promover_teoria_a_demo(lesson: dict, profile: Optional[dict]) -> dict:
 
 
 _RESULTADO_RE = re.compile(
-    r"(?im)^#{1,3}\s+(resultado esperado|expected result)\b"
+    r"(?im)^(?:#{1,6}\s+|\*\*)?\s*(resultado esperado|expected result)\b"
 )
 
 

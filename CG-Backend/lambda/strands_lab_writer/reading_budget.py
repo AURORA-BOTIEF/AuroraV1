@@ -140,7 +140,7 @@ def medir_lectura(markdown: str, minutos) -> dict:
             "duracion": 0,
         }
     excede_cuerpo = palabras > presupuesto["palabras_max"]
-    excede_anexo = palabras_anexo > presupuesto["anexo_max"]
+    excede_anexo = palabras_anexo > _tope_con_tolerancia(presupuesto["anexo_max"])
     informe = {
         "excede": excede_cuerpo or excede_anexo,
         "excede_cuerpo": excede_cuerpo,
@@ -245,16 +245,101 @@ def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
 
 
 def _linea_de_valla(linea: str) -> bool:
-    return linea.lstrip().startswith("```")
+    return bool(linea) and linea.lstrip().startswith("```")
+
+
+def _tope_con_tolerancia(max_palabras: int) -> int:
+    """Nominal cap, plus a small slack before any row is deleted.
+
+    ``ANNEX_PROPORTIONAL=0`` or ``ANNEX_WORD_TOLERANCE=0`` keeps the exact cap.
+    The default slack is 15 percent, so 513 words against a 500 cap is left.
+    """
+    tope = int(max_palabras or 0)
+    if tope <= 0 or os.environ.get("ANNEX_PROPORTIONAL", "1") == "0":
+        return tope
+    try:
+        porcentaje = int(os.environ.get("ANNEX_WORD_TOLERANCE", "15"))
+    except (TypeError, ValueError):
+        porcentaje = 15
+    if porcentaje <= 0:
+        return tope
+    return tope + (tope * porcentaje) // 100
+
+
+def _min_filas_anexo() -> int:
+    try:
+        return max(1, int(os.environ.get("ANNEX_MIN_ROWS", "3")))
+    except (TypeError, ValueError):
+        return 3
+
+
+_NOTA_ANEXO = (
+    "> El anexo se recortó al tope de palabras. El resto de la práctica sigue. / "
+    "The annex was trimmed to the word cap. The rest of the practice continues."
+)
+
+
+def _es_nota_anexo(linea: str) -> bool:
+    return (
+        "El anexo se recortó al tope de palabras" in (linea or "")
+        or "The annex was trimmed to the word cap" in (linea or "")
+    )
+
+
+def una_sola_nota_de_anexo(texto: str) -> str:
+    """Keep a single trim note. A second pass must not append another."""
+    lineas = (texto or "").splitlines()
+    vista = False
+    salida = []
+    for linea in lineas:
+        if _es_nota_anexo(linea):
+            if vista:
+                continue
+            vista = True
+        salida.append(linea)
+    cuerpo = "\n".join(salida)
+    if (texto or "").endswith("\n"):
+        cuerpo += "\n"
+    return cuerpo
+
+
+def _anotar_recorte(lineas: list) -> None:
+    if any(_es_nota_anexo(linea or "") for linea in lineas):
+        return
+    lineas.append(_NOTA_ANEXO)
+
+
+def _bloques_de_datos(lineas: list) -> list:
+    """Fences that still have a header line and data rows."""
+    bloques = []
+    indice = 0
+    total = len(lineas)
+    while indice < total:
+        linea = lineas[indice]
+        if not _linea_de_valla(linea or ""):
+            indice += 1
+            continue
+        indice += 1
+        datos = []
+        while indice < total and not _linea_de_valla(lineas[indice] or ""):
+            if lineas[indice]:
+                datos.append(indice)
+            indice += 1
+        if indice < total and _linea_de_valla(lineas[indice] or ""):
+            indice += 1
+        if datos:
+            bloques.append(datos)
+    return bloques
 
 
 def _recortar_anexo(anexo: str, max_palabras: int) -> str:
-    """Drop extra data rows inside a fence. Keep every line after that fence.
+    """Shorten annex tables without emptying a sheet.
 
-    The previous trim popped from the end, so a 500-word cap removed the
-    closing ``` and any steps that followed the table. An open fence then
-    swallowed the next lab in the Lab Guide. This only deletes lines that sit
-    inside a fence. ``FENCE_CLOSE=0`` leaves an already-open fence open.
+    ``ANNEX_PROPORTIONAL=1`` (default) leaves the annex alone inside the
+    tolerance, then removes one data row at a time from the largest fence.
+    Each fence keeps its header and at least ``ANNEX_MIN_ROWS`` data rows.
+    ``ANNEX_PROPORTIONAL=0`` deletes the last in-fence line, as before.
+    ``FENCE_CLOSE=0`` leaves an already-open fence open.
     """
     lineas = []
     dentro = False
@@ -263,42 +348,58 @@ def _recortar_anexo(anexo: str, max_palabras: int) -> str:
             dentro = not dentro
             lineas.append(linea)
             continue
-        # A heading after an unclosed ```text is the rest of the lab, not data.
         if dentro and linea.lstrip().startswith("#"):
             lineas.append("```")
             dentro = False
         lineas.append(linea)
-    recorto = False
 
     def cuenta() -> int:
-        return contar_palabras("\n".join(lineas), incluir_cercas=True)
+        return contar_palabras("\n".join(linea for linea in lineas if linea is not None), incluir_cercas=True)
 
-    while len(lineas) > 3 and cuenta() > max_palabras:
-        dentro = False
-        indice_dato = None
-        for indice, linea in enumerate(lineas):
-            if _linea_de_valla(linea):
-                dentro = not dentro
-                continue
-            if dentro and linea.strip():
-                indice_dato = indice
-        if indice_dato is None:
-            break
-        del lineas[indice_dato]
-        recorto = True
+    recorto = False
+    if os.environ.get("ANNEX_PROPORTIONAL", "1") == "0":
+        while len([linea for linea in lineas if linea is not None]) > 3 and cuenta() > max_palabras:
+            dentro = False
+            indice_dato = None
+            for indice, linea in enumerate(lineas):
+                if linea is None:
+                    continue
+                if _linea_de_valla(linea):
+                    dentro = not dentro
+                    continue
+                if dentro and linea.strip():
+                    indice_dato = indice
+            if indice_dato is None:
+                break
+            lineas[indice_dato] = None
+            recorto = True
+    elif cuenta() > _tope_con_tolerancia(max_palabras):
+        minimo = _min_filas_anexo()
+        while cuenta() > max_palabras:
+            bloques = _bloques_de_datos(lineas)
+            recortables = [datos for datos in bloques if len(datos) > 1 + minimo]
+            if not recortables:
+                break
+            mayor = max(
+                recortables,
+                key=lambda datos: contar_palabras(
+                    "\n".join(lineas[indice] for indice in datos if lineas[indice]),
+                    incluir_cercas=True,
+                ),
+            )
+            lineas[mayor[-1]] = None
+            recorto = True
     if os.getenv("FENCE_CLOSE", "1") != "0":
         abiertas = 0
         for linea in lineas:
-            if _linea_de_valla(linea):
+            if linea is not None and _linea_de_valla(linea):
                 abiertas ^= 1
         if abiertas:
             lineas.append("```")
+    vivas = [linea for linea in lineas if linea is not None]
     if recorto:
-        lineas.append(
-            "> El anexo se recortó al tope de palabras. El resto de la práctica sigue. / "
-            "The annex was trimmed to the word cap. The rest of the practice continues."
-        )
-    return "\n".join(lineas)
+        _anotar_recorte(vivas)
+    return "\n".join(vivas)
 
 
 def recortar_a_presupuesto(markdown: str, minutos) -> str:
@@ -310,6 +411,7 @@ def recortar_a_presupuesto(markdown: str, minutos) -> str:
     texto = markdown or ""
     if os.environ.get("READING_TRIM", "1") == "0":
         return texto
+    texto = una_sola_nota_de_anexo(texto)
     medida = medir_lectura(texto, minutos)
     if not medida.get("excede"):
         return texto
@@ -319,8 +421,8 @@ def recortar_a_presupuesto(markdown: str, minutos) -> str:
     if medida.get("excede_anexo") and anexo:
         anexo = _recortar_anexo(anexo, int(medida.get("anexo_max") or 0))
     if anexo:
-        return cuerpo.rstrip() + "\n\n" + anexo.strip() + "\n"
-    return cuerpo
+        return una_sola_nota_de_anexo(cuerpo.rstrip() + "\n\n" + anexo.strip() + "\n")
+    return una_sola_nota_de_anexo(cuerpo)
 
 
 def hallazgo_lectura(medida: dict) -> Optional[dict]:
