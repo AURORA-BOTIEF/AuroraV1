@@ -32,6 +32,7 @@ from copilot_currency import (
 )
 from manual_context import select_manual_context, flatten_to_text
 from audience_adaptation import adjust_presupuesto, writer_audience_block
+from lab_polish import pulir_laboratorio
 from golden_lab_example import build_golden_lab_prompt_section, construir_manifiesto_prompt
 from template_tokens import sanear_markdown
 from referent_check import (
@@ -48,6 +49,7 @@ from referent_check import (
     salidas_de_laboratorios,
     texto_de_anclajes,
     reparar_anclajes_en_guia,
+    texto_relevante_del_lab,
     reparar_requisitos_contra_temario,
 )
 from measurable_evidence import (
@@ -385,6 +387,17 @@ def _el_titulo_dice_demo(titulo: str) -> bool:
     if "demostración realizada por el instructor" in title or "demostracion realizada por el instructor" in title:
         return True
     return False
+
+
+def _practice_no_demo_enabled() -> bool:
+    return os.environ.get("PRACTICE_NO_DEMO", "1") != "0"
+
+
+_PRACTICE_NO_DEMO_DIRECTIVE = """
+PRACTICE WORDING (THIS LAB IS A HANDS-ON PRACTICE, NOT A DEMO):
+- Never call this activity a "demostración", "demo" or "demonstration", and never put the word "Demo" in the name of an agent, file, site, folder or any other artifact you ask the learner to create (use a neutral name such as "Agente SharePoint CIBEST - Capacitación").
+- If the plan scope says the instructor guides the activity or a volunteer shares the screen, write it as a guided practice that the participants carry out: the instructor guides, the participants (or a volunteer driving the shared screen) do the steps. Call it "práctica".
+"""
 
 
 def is_demo_plan(lab_plan: dict) -> bool:
@@ -897,6 +910,7 @@ CRITICAL: Base all instructions, commands, verification steps, and expected outp
         else ""
     )
 
+    practice_directive = _PRACTICE_NO_DEMO_DIRECTIVE if _practice_no_demo_enabled() else ""
     demo_directive = (
         f"""
 DEMO / DEMOSTRACIÓN (INSTRUCTOR-LED REQUIREMENT):
@@ -907,7 +921,7 @@ CRITICAL: This activity is an INSTRUCTOR-LED DEMONSTRATION conducted live by the
 - All steps should be framed as clear demonstration steps for the instructor to present to the class.
 """
         if is_demo
-        else ""
+        else practice_directive
     )
 
     add_req = master_context.get("additional_requirements", "")
@@ -1790,7 +1804,7 @@ CRITICAL: This activity is an INSTRUCTOR DEMONSTRATION conducted live by the ins
 - Frame all step-by-step instructions for the instructor to demonstrate clearly to the students.
 """
         if is_demo
-        else ""
+        else (_PRACTICE_NO_DEMO_DIRECTIVE if _practice_no_demo_enabled() else "")
     )
 
     overview_rule = (
@@ -2918,6 +2932,13 @@ def lambda_handler(event, context):
             p.get("lab_id") for p in master_plan.get("lab_plans", []) if p.get("lab_id")
         ]
         salidas_por_lab = salidas_de_laboratorios(master_plan)
+        # Labs that are practices (not instructor demos): demo wording is removed from
+        # them and a reference to one of them is not written as "Demo: ...".
+        practicas_ids = [
+            p.get("lab_id")
+            for p in master_plan.get("lab_plans", [])
+            if p.get("lab_id") and not is_demo_plan(p)
+        ]
 
         # Build master context for all labs (including language)
         additional_requirements = (
@@ -3035,6 +3056,12 @@ def lambda_handler(event, context):
                             verified_guide,
                             is_demo=is_demo,
                             is_spanish=course_language.startswith('es')
+                        )
+                        verified_guide, _pulido = pulir_laboratorio(
+                            verified_guide,
+                            es_demo=is_demo,
+                            en_espanol=course_language.startswith('es'),
+                            practicas=practicas_ids,
                         )
 
                         hallazgos_evidencia = hallazgos_validacion_no_medible(verified_guide)
@@ -3166,6 +3193,9 @@ def lambda_handler(event, context):
                                 verified_guide,
                                 outline_reference_text,
                                 en_espanol=course_language.startswith("es"),
+                                relevante=texto_relevante_del_lab(
+                                    lab_plan, outline_reference_text
+                                ),
                             )
                             reparada = reparar_requisitos_contra_temario(
                                 reparada, outline_reference_text
@@ -3435,6 +3465,26 @@ def lambda_handler(event, context):
                             labs_needing_review[lab_id] = bloquean
                         elif advertencias:
                             labs_quality_warnings[lab_id] = advertencias
+                        # Last polish, after every trim and repair: an empty closing
+                        # section is filled from the steps or dropped, and a practice
+                        # keeps no demo wording. A failure leaves the guide as it is.
+                        verified_guide, _pulido = pulir_laboratorio(
+                            verified_guide,
+                            es_demo=is_demo,
+                            en_espanol=course_language.startswith('es'),
+                            practicas=practicas_ids,
+                        )
+                        if (_pulido.get("cola") or {}).get("resumen_completado") or (
+                            _pulido.get("cola") or {}
+                        ).get("encabezados_eliminados"):
+                            print(
+                                f"  🔧 Cierre de {lab_id}: {_pulido.get('cola')}"
+                            )
+                        if _pulido.get("practica_cambios"):
+                            print(
+                                f"  🔧 {lab_id}: {_pulido['practica_cambios']} cambio(s) "
+                                f"de lenguaje de demostración en una práctica"
+                            )
                         labs_markdown[lab_id] = verified_guide
                         models_used[lab_id] = modelo_que_produjo_el_lab() or model_provider
                         print(f"  ✅ Lab {lab_id} generated & verified (Demo={is_demo}) (attempt {attempt}/{MAX_LAB_GENERATION_ATTEMPTS})")

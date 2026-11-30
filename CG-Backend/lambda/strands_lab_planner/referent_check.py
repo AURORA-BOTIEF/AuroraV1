@@ -4084,7 +4084,9 @@ def _fichero_derivado_del_temario(valor: str, temario: str) -> bool:
     return False
 
 
-def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = True) -> str:
+def reparar_anclajes_en_guia(
+    markdown: str, temario: str, en_espanol: bool = True, relevante: str = ""
+) -> str:
     """One deterministic pass: put the syllabus name back where the wrong one sits.
 
     ``A2E_REPAIR=0`` leaves the guide untouched. ``A2E_INLINE=1`` (default)
@@ -4142,26 +4144,89 @@ def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = Tru
                 )
             texto = texto.rstrip() + nota
     if en_linea and omitidos:
+        if relevante.strip() and os.environ.get("A2E_RELEVANT_ONLY", "1") != "0":
+            relevante_norm = normalizar(relevante)
+            omitidos = [
+                nombre
+                for nombre in omitidos
+                if _aparece(relevante_norm, nombre) or _alias_presente(relevante, nombre)
+            ]
         ya_hay_frase = "Esta práctica usa" in texto or "This practice uses" in texto
-        lista = ", ".join(omitidos)
-        if not ya_hay_frase:
-            if en_espanol:
-                nota = f"\n\nEsta práctica usa {lista}. / This practice uses {lista}.\n"
+        if omitidos and not ya_hay_frase:
+            nombres = omitidos[:3]
+            conector_es, conector_en = " y ", " and "
+            if len(nombres) == 1:
+                lista_es = lista_en = nombres[0]
             else:
-                nota = f"\n\nThis practice uses {lista}. / Esta práctica usa {lista}.\n"
-            texto = texto.rstrip() + nota
-        elif (
-            reinsertar
-            and "Esta práctica también usa" not in texto
-            and "This practice also uses" not in texto
-        ):
-            # The first sentence exists but lacks these names: one more sentence.
+                lista_es = ", ".join(nombres[:-1]) + conector_es + nombres[-1]
+                lista_en = ", ".join(nombres[:-1]) + conector_en + nombres[-1]
             if en_espanol:
-                nota = f"\n\nEsta práctica también usa {lista}. / This practice also uses {lista}.\n"
+                frase = f"Esta práctica usa {lista_es}. / This practice uses {lista_en}."
             else:
-                nota = f"\n\nThis practice also uses {lista}. / Esta práctica también usa {lista}.\n"
-            texto = texto.rstrip() + nota
+                frase = f"This practice uses {lista_en}. / Esta práctica usa {lista_es}."
+            texto, _puesta = _insertar_en_introduccion(texto, frase)
     return texto
+
+
+_ENCABEZADO_INTRO_RE = re.compile(
+    r"(?im)^##\s+(?:descripci[oó]n general|overview)\s*$"
+)
+
+
+def _insertar_en_introduccion(texto: str, frase: str) -> tuple:
+    """Put ``frase`` after the first prose paragraph of the introduction.
+
+    Falls back to the end of that section, then to the scenario heading, and
+    finally to the end of the guide. Returns ``(texto, insertado_en_intro)``.
+    """
+    encabezado = _ENCABEZADO_INTRO_RE.search(texto or "")
+    if not encabezado:
+        nuevo, _ok = _insertar_en_escenario(texto, frase)
+        return nuevo, False
+    resto = texto[encabezado.end():]
+    siguiente = re.search(r"\n#{1,2}\s", resto)
+    seccion = resto[: siguiente.start()] if siguiente else resto
+    parrafos = list(re.finditer(r"(?:^|\n)([^\n#>|`\-\*\d][^\n]*(?:\n[^\n#>|`\-\*\d][^\n]*)*)", seccion))
+    if parrafos:
+        fin = encabezado.end() + parrafos[0].end()
+        return texto[:fin] + "\n\n" + frase + texto[fin:], True
+    fin = encabezado.end() + len(seccion.rstrip())
+    return texto[:fin] + "\n\n" + frase + "\n" + texto[fin:], True
+
+
+def texto_relevante_del_lab(lab_plan: dict, temario: str = "") -> str:
+    """What this lab owns: its plan fields plus its module in the syllabus."""
+    plan = lab_plan or {}
+    trozos = []
+    for clave in (
+        "lab_title", "objectives", "scope", "key_technologies", "expected_outcomes",
+        "context_topics", "lesson_title", "module_title", "outline_objective",
+        "outline_description", "prerequisites",
+    ):
+        valor = plan.get(clave)
+        if isinstance(valor, (list, tuple)):
+            trozos.extend(str(v) for v in valor)
+        elif valor:
+            trozos.append(str(valor))
+    numero = plan.get("module_number")
+    if numero is None:
+        coincidencia = re.match(r"(\d+)-", str(plan.get("lab_id") or ""))
+        numero = int(coincidencia.group(1)) if coincidencia else None
+    try:
+        numero = int(float(numero)) if numero is not None else None
+    except (TypeError, ValueError):
+        numero = None
+    if numero and temario:
+        inicio = re.search(
+            rf"(?im)^\s*-\s*title:\s*(?:m[oó]dulo|module)\s*{numero}\b.*$", temario
+        )
+        if inicio:
+            otro = re.search(
+                r"(?im)^\s*-\s*title:\s*(?:m[oó]dulo|module)\s*\d+\b", temario[inicio.end():]
+            )
+            fin = inicio.end() + otro.start() if otro else len(temario)
+            trozos.append(temario[inicio.start():fin])
+    return "\n".join(trozos)
 
 
 _ENCABEZADO_ESCENARIO_RE = re.compile(

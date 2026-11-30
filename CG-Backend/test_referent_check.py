@@ -4436,7 +4436,10 @@ def test_a2e_qa6_03_00_02_la_reparacion_reinserta_el_termino_sin_dañar_la_guia(
     reparada = reparar_anclajes_en_guia(lab, temario)
     assert auditar_anclajes(temario, reparada) == []
     assert reparada.count("CIBEST CAPITAL") == lab.count("CIBEST CAPITAL")
-    assert reparada.startswith(lab.rstrip())
+    # The one sentence sits in the introduction now, not at the end of the guide.
+    frase = [l for l in reparada.split("\n") if l.startswith("Esta práctica usa")]
+    assert len(frase) == 1, frase
+    assert reparada.replace(frase[0] + "\n", "").replace("\n\n\n", "\n\n").rstrip() == lab.rstrip()
     assert reparada.count("Esta práctica usa") == 1
     os.environ["A2E_REINSERT"] = "0"
     try:
@@ -4446,7 +4449,8 @@ def test_a2e_qa6_03_00_02_la_reparacion_reinserta_el_termino_sin_dañar_la_guia(
     assert sin.count("CIBEST CAPITAL") < lab.count("CIBEST CAPITAL")
 
 
-def test_a2e_la_reparacion_agrega_una_segunda_frase_si_la_primera_no_lista_el_nombre():
+def test_a2e_la_reparacion_escribe_una_sola_frase_aunque_ya_exista_otra():
+    """QA7: una frase concisa; si el modelo ya escribió una, no se añade una segunda."""
     lab = (
         "## Descripción General\n"
         "En el contexto de CIBEST CAPITAL se revisan fondos.\n\n"
@@ -4456,7 +4460,7 @@ def test_a2e_la_reparacion_agrega_una_segunda_frase_si_la_primera_no_lista_el_no
         "Esta práctica usa Hoja de cálculo. / This practice uses Hoja de cálculo.\n"
     )
     reparada = reparar_anclajes_en_guia(lab, _TEMARIO_CIBEST)
-    assert "Esta práctica también usa El Salvador" in reparada, reparada
+    assert "también usa" not in reparada and "also uses" not in reparada, reparada
     assert reparada.count("Esta práctica usa") == 1
     assert reparar_anclajes_en_guia(reparada, _TEMARIO_CIBEST) == reparada
 

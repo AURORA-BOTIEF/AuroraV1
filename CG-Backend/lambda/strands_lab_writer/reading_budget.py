@@ -255,6 +255,36 @@ def mensaje_acortar(medida: dict, en_espanol: bool = True) -> str:
     )
 
 
+_CIERRE_PROTEGIDO = (
+    "resumen", "summary", "recursos adicionales", "additional resources",
+)
+
+
+def _indices_de_cierre_protegidos(partes: list) -> set:
+    """Paragraphs under ``## Resumen`` and ``### Recursos adicionales``.
+
+    The trim removes prose from the end of the guide, which used to empty the
+    closing summary first. ``READING_TRIM_KEEP_CLOSING=0`` restores that.
+    """
+    if os.environ.get("READING_TRIM_KEEP_CLOSING", "1") == "0":
+        return set()
+    protegidos = set()
+    activo = False
+    for indice, parte in enumerate(partes):
+        for linea in parte.split("\n"):
+            coincidencia = re.match(r"^(#{1,6})\s+(.*?)\s*$", linea.strip())
+            if coincidencia:
+                nivel = len(coincidencia.group(1))
+                titulo = coincidencia.group(2).strip().lower().rstrip(":")
+                if titulo in _CIERRE_PROTEGIDO:
+                    activo = True
+                elif nivel <= 2:
+                    activo = False
+        if activo:
+            protegidos.add(indice)
+    return protegidos
+
+
 def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
     partes = re.split(r"\n\s*\n", cuerpo or "")
     def cuenta(items: list[str]) -> int:
@@ -262,7 +292,10 @@ def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
 
     while len(partes) > 2 and cuenta(partes) > max_palabras:
         eliminado = False
+        protegidos = _indices_de_cierre_protegidos(partes)
         for indice in range(len(partes) - 1, 0, -1):
+            if indice in protegidos:
+                continue
             trozo = partes[indice].strip()
             if not trozo or trozo.startswith("#") or trozo.startswith("```"):
                 continue

@@ -111,11 +111,31 @@ def _texto_salida_esperada(cuerpo_paso: str) -> str | None:
     return resto.strip()
 
 
+_NEGACION_PREVIA_RE = re.compile(
+    r"(?i)(?:\b(?:no|nunca|jam[aá]s|sin|ni|not|never|isn't|aren't|don't|doesn't|"
+    r"cannot|can't)\b)[^.!?\n]{0,50}$"
+)
+
+
+def _uso_negado(content: str, inicio: int) -> bool:
+    """A vague phrase used in a negation ("no está listo para producción") is a caution.
+
+    ``NEGATED_VAGUE_OK=0`` flags every use again.
+    """
+    if os.environ.get("NEGATED_VAGUE_OK", "1") == "0":
+        return False
+    previo = content[max(0, inicio - 60):inicio]
+    previo = re.split(r"[.!?\n]", previo)[-1]
+    return bool(_NEGACION_PREVIA_RE.search(previo))
+
+
 def hallazgos_validacion_no_medible(content: str) -> List[str]:
     """Return human-readable findings; empty list means no retry-worthy issues."""
     hallazgos: List[str] = []
 
     for match in UNMEASURABLE_PHRASE_RE.finditer(content):
+        if _uso_negado(content, match.start()):
+            continue
         hallazgos.append(f"Frase no medible: {match.group(0)[:80]}")
 
     for match in INVENTED_SECRET_RE.finditer(content):
