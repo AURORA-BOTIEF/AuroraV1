@@ -809,7 +809,50 @@ def _textos_del_plan(plan: dict) -> list[tuple[str, str]]:
 
 
 _FICTICIO_LAB_RE = re.compile(r"(?i)_Lab\.[A-Za-z0-9]{2,5}$")
-_CAMPO_PLAN_LAB_RE = re.compile(r"(?i)lab_plans\[\d+\]\.(?:prerequisites|scope)")
+_CAMPO_PLAN_LAB_RE = re.compile(r"(?i)^(?:lab_plans\[\d+\]\.|special_considerations(?:\[\d+\])?$)")
+_NO_ALNUM_RE = re.compile(r"[^a-z0-9]+")
+_CONECTOR_RANGO = r"(?:(?:a|al|y|e|to|hasta|through|thru) )?"
+
+
+def _norm_alias(texto: str) -> str:
+    """Lowercase, no accents, every non-alphanumeric run turned into one space."""
+    texto = unicodedata.normalize("NFD", str(texto or ""))
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return _NO_ALNUM_RE.sub(" ", texto.lower()).strip()
+
+
+def _fichero_con_id_del_temario(valor: str, fuentes: str) -> bool:
+    """``Fondo_C.csv`` when the sources speak of ``Fondo C`` or ``Fondo A-F``.
+
+    The file name is ``<prefix>_<id>``: a letter or a short number after the
+    prefix. It is accepted when the sources name ``<prefix> <id>`` or give a
+    range (``Fondo A-F``, ``Fondo A a F``, ``Fondos 1 al 6``) that contains the id.
+    """
+    base = re.sub(r"\.[A-Za-z0-9]{1,8}$", "", (valor or "").replace("\\", "/").split("/")[-1])
+    m = re.match(r"^(?P<pref>[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z][A-Za-z0-9]*)*)_(?P<id>[A-Za-z]|\d{1,3})$", base)
+    if not m:
+        return False
+    pref = _norm_alias(m.group("pref"))
+    ident = m.group("id").lower()
+    texto = _norm_alias(fuentes)
+    if not pref or not texto:
+        return False
+    plural = r"(?:s)?"
+    p = re.escape(pref) + plural
+    if re.search(r"(?<![a-z0-9])" + p + " " + re.escape(ident) + r"(?![a-z0-9])", texto):
+        return True
+    for r in re.finditer(
+        r"(?<![a-z0-9])" + p + r" ([a-z0-9]{1,3}) " + _CONECTOR_RANGO + r"([a-z0-9]{1,3})(?![a-z0-9])",
+        texto,
+    ):
+        ini, fin = r.group(1), r.group(2)
+        if ini.isdigit() and fin.isdigit() and ident.isdigit():
+            if int(ini) <= int(ident) <= int(fin):
+                return True
+        elif len(ini) == 1 and len(fin) == 1 and ini.isalpha() and fin.isalpha() and ident.isalpha():
+            if ini <= ident <= fin:
+                return True
+    return False
 
 
 def _fichero_ficticio_declarado(valor: str, campo: str, fuentes: str) -> bool:
@@ -817,9 +860,10 @@ def _fichero_ficticio_declarado(valor: str, campo: str, fuentes: str) -> bool:
 
     ``PLAN_FICTITIOUS_FILES_OK=0`` restores the old behaviour. Accepted: a name
     derived from a locked syllabus entity (``CIBEST_Fondos_Multiactivo_Lab.xlsx``
-    when the syllabus locks CIBEST), or any ``*_Lab.<ext>`` name the plan lists in
-    ``lab_plans[n].prerequisites`` or ``lab_plans[n].scope``. ``Northstar_Fondos.xlsx``
-    stays a finding. It never blocks generation.
+    when the syllabus locks CIBEST), and, in any text field of ``lab_plans[n]`` or in
+    ``special_considerations``, a ``*_Lab.<ext>`` name or a ``<prefix>_<id>`` name whose
+    prefix and id (or range, as in ``Fondo A-F``) the sources name.
+    ``Northstar_Fondos.xlsx`` stays a finding. It never blocks generation.
     """
     if os.environ.get("PLAN_FICTITIOUS_FILES_OK", "1") == "0":
         return False
@@ -827,7 +871,11 @@ def _fichero_ficticio_declarado(valor: str, campo: str, fuentes: str) -> bool:
         return False
     if _fichero_derivado_del_temario(valor, fuentes):
         return True
-    return bool(_FICTICIO_LAB_RE.search(valor) and _CAMPO_PLAN_LAB_RE.search(campo or ""))
+    if not _CAMPO_PLAN_LAB_RE.match(campo or ""):
+        return False
+    if _FICTICIO_LAB_RE.search(valor):
+        return True
+    return _fichero_con_id_del_temario(valor, fuentes)
 
 
 def auditar_plan(plan: dict, fuentes: str) -> dict:
@@ -3669,6 +3717,84 @@ def _es_interfaz(nombre: str) -> bool:
     return bool(_UI_RE.search(nombre or ""))
 
 
+_ALIAS_ANCLAJE = {
+    "estados unidos": (
+        "eeuu", "ee uu", "usa", "u s a", "u s", "united states",
+        "estados unidos de america", "estados unidos de norteamerica",
+    ),
+    "estados unidos de america": ("eeuu", "ee uu", "usa", "u s a", "estados unidos"),
+    "united states": ("usa", "u s a", "u s", "eeuu", "ee uu", "united states of america"),
+    "reino unido": ("uk", "u k", "united kingdom", "gran bretana"),
+    "union europea": ("ue", "eu", "european union"),
+    "know your customer": ("kyc",),
+    "customer due diligence": ("cdd",),
+    "anti money laundering": ("aml",),
+    "prevencion de lavado de dinero": ("pld", "aml"),
+}
+_CONECTORES_ALIAS = frozenset({"de", "del", "la", "las", "el", "los", "y", "e", "of", "the", "and", "for", "to"})
+
+
+def _alias_presente(texto: str, nombre: str) -> bool:
+    """The syllabus term appears as an abbreviation, acronym or normalized form.
+
+    ``Estados Unidos`` is present in ``Exposicion_EEUU_%``, ``EE.UU.`` or ``USA``;
+    ``Know Your Customer`` in ``KYC``. A name of three or more words also matches its
+    initials. The whole text counts, fenced blocks and identifiers included.
+    ``A2E_ALIASES=0`` turns this off.
+    """
+    if os.environ.get("A2E_ALIASES", "1") == "0":
+        return False
+    clave = _norm_alias(nombre)
+    if not clave:
+        return False
+    variantes = set(_ALIAS_ANCLAJE.get(clave, ()))
+    palabras = [p for p in clave.split() if p not in _CONECTORES_ALIAS]
+    if len(palabras) >= 3:
+        siglas = "".join(p[0] for p in palabras)
+        if len(siglas) >= 3:
+            variantes.add(siglas)
+    if " " in clave:
+        variantes.add(clave.replace(" ", ""))
+    if not variantes:
+        return False
+    texto_n = _norm_alias(texto)
+    if not texto_n:
+        return False
+    return any(
+        re.search(r"(?<![a-z0-9])" + re.escape(v) + r"(?![a-z0-9])", texto_n) for v in variantes
+    )
+
+
+def _presente_en_prosa(texto: str, nombre: str) -> bool:
+    """Same test the audit uses: the prose without fences, or an accepted alias."""
+    return _aparece(normalizar(_texto_sin_bloques(texto or "")), nombre) or _alias_presente(texto, nombre)
+
+
+def degradar_a2e_residual(informe: dict) -> int:
+    """After the last repair, a leftover high A2e on a name or place is a medium warning.
+
+    Only an omitted or swapped name, organization, place or product is lowered.
+    A prohibition or a missing deliverable keeps its confidence. ``A2E_DEGRADE=0`` leaves
+    the report alone. Returns the number of findings lowered.
+    """
+    if os.environ.get("A2E_DEGRADE", "1") == "0":
+        return 0
+    bajados = 0
+    for hallazgo in (informe or {}).get("violaciones") or []:
+        if not isinstance(hallazgo, dict):
+            continue
+        if (
+            hallazgo.get("verificacion") == "A2e"
+            and hallazgo.get("confianza") == "alta"
+            and hallazgo.get("detalle") in ("omision", "reemplazo")
+            and hallazgo.get("rol") in ("entidad", "organizacion", "lugar", "producto")
+        ):
+            hallazgo["confianza"] = "media"
+            hallazgo["degradado"] = True
+            bajados += 1
+    return bajados
+
+
 def _derivado_de_anclaje(candidato: str, esperado: str) -> bool:
     """A fictitious file whose name is built from the syllabus entity.
 
@@ -3812,6 +3938,8 @@ def auditar_anclajes(temario: str, texto: str) -> list[dict]:
     hallazgos: list[dict] = []
     for entidad in anclajes["entidades"]:
         if _aparece(prosa_norm, entidad["nombre"]):
+            continue
+        if _alias_presente(texto or "", entidad["nombre"]):
             continue
         sustitutos = _sustitutos(prosa, entidad)
         if sustitutos:
@@ -3969,19 +4097,35 @@ def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = Tru
         return markdown or ""
     texto = markdown or ""
     en_linea = os.environ.get("A2E_INLINE", "1") != "0"
+    reinsertar = os.environ.get("A2E_REINSERT", "1") != "0"
     omitidos: list[str] = []
+    nombres_anclados: set[str] = set()
+    if reinsertar:
+        try:
+            nombres_anclados = {
+                normalizar(e.get("nombre") or "")
+                for e in extraer_anclajes(temario or "").get("entidades") or []
+            }
+        except Exception:
+            nombres_anclados = set()
     for hallazgo in auditar_anclajes(temario or "", texto):
         if hallazgo.get("confianza") != "alta":
             continue
         esperado = str(hallazgo.get("esperado") or "").strip()
         if not esperado:
             continue
+        insertar = hallazgo.get("detalle") == "omision"
         if hallazgo.get("detalle") == "reemplazo":
             obtenido = str(hallazgo.get("obtenido") or "").split(",")[0].strip()
-            if obtenido and obtenido in texto:
-                texto = texto.replace(obtenido, esperado, 1)
-            continue
-        if hallazgo.get("detalle") == "omision" and esperado not in texto:
+            # The "substitute" is itself a locked name (CIBEST CAPITAL): swapping it
+            # for the term would damage the guide. Put the term back beside it.
+            if reinsertar and obtenido and normalizar(obtenido) in nombres_anclados:
+                insertar = True
+            else:
+                if obtenido and obtenido in texto:
+                    texto = texto.replace(obtenido, esperado, 1)
+                continue
+        if insertar and not _presente_en_prosa(texto, esperado):
             if en_linea:
                 if esperado not in omitidos:
                     omitidos.append(esperado)
@@ -3997,18 +4141,26 @@ def reparar_anclajes_en_guia(markdown: str, temario: str, en_espanol: bool = Tru
                     f"/ El temario fija este nombre: {esperado}.\n"
                 )
             texto = texto.rstrip() + nota
-    if (
-        en_linea
-        and omitidos
-        and "Esta práctica usa" not in texto
-        and "This practice uses" not in texto
-    ):
+    if en_linea and omitidos:
+        ya_hay_frase = "Esta práctica usa" in texto or "This practice uses" in texto
         lista = ", ".join(omitidos)
-        if en_espanol:
-            nota = f"\n\nEsta práctica usa {lista}. / This practice uses {lista}.\n"
-        else:
-            nota = f"\n\nThis practice uses {lista}. / Esta práctica usa {lista}.\n"
-        texto = texto.rstrip() + nota
+        if not ya_hay_frase:
+            if en_espanol:
+                nota = f"\n\nEsta práctica usa {lista}. / This practice uses {lista}.\n"
+            else:
+                nota = f"\n\nThis practice uses {lista}. / Esta práctica usa {lista}.\n"
+            texto = texto.rstrip() + nota
+        elif (
+            reinsertar
+            and "Esta práctica también usa" not in texto
+            and "This practice also uses" not in texto
+        ):
+            # The first sentence exists but lacks these names: one more sentence.
+            if en_espanol:
+                nota = f"\n\nEsta práctica también usa {lista}. / This practice also uses {lista}.\n"
+            else:
+                nota = f"\n\nThis practice also uses {lista}. / Esta práctica también usa {lista}.\n"
+            texto = texto.rstrip() + nota
     return texto
 
 

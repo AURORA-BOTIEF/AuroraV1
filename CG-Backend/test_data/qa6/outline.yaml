@@ -1,0 +1,376 @@
+course:
+  title: Transforma tus procesos empresariales cotidianos con agentes
+  description: Este curso está diseñado para formar a los usuarios de negocios sobre
+    cómo crear, gestionar y utilizar agentes en Microsoft 365 Copilot Chat y SharePoint.
+  language: es
+  level: intermediate
+  audience:
+  - Este curso está diseñado para usuarios empresariales de Microsoft 365 sin experiencia
+    en programación que quieren aprender a usar y crear agentes de Microsoft 365 Copilot.
+  prerequisites:
+  - Los estudiantes deben tener experiencia funcional básica con los servicios de
+    Microsoft 365.
+  - Los estudiantes deben tener acceso a los agentes preconstruidos y a la creación
+    de agentes con Agent Builder.
+  - Los estudiantes deben contar con licenciamiento M365 Copilot Premium y a los agentes
+    que requieren este licenciamiento.
+  total_duration_minutes: 420
+  learning_outcomes:
+  - Interactuar con los agentes preconstruidos en Microsoft 365 Copilot Chat.
+  - Describir las capacidades de los agentes preconstruidos.
+  - Proporcionar ejemplos prácticos de cómo cada agente predefinido puede ayudarte
+    en tu trabajo diario.
+  - Crear agentes con Agent Builder.
+  modules:
+  - title: Módulo 1. Introducción a los agentes
+    summary: Módulo 1. Introducción a los agentes
+    duration_minutes: 54
+    percent_theory: 100
+    percent_practice: 0
+    bloom_level: Comprender
+    lessons:
+    - title: ¿Qué son los agentes?
+      duration_minutes: 12
+      bloom_level: Comprender
+      topics:
+      - title: ¿Qué son los agentes?
+        duration_minutes: 12
+        bloom_level: Comprender
+    - title: Agentes y acceso en Microsoft 365 Copilot
+      duration_minutes: 16
+      bloom_level: Comprender
+      topics:
+      - title: Agentes y acceso en Microsoft 365 Copilot
+        duration_minutes: 16
+        bloom_level: Comprender
+    - title: Exploración de las ventajas de usar agentes
+      duration_minutes: 5
+      bloom_level: Comprender
+      topics:
+      - title: Exploración de las ventajas de usar agentes
+        duration_minutes: 5
+        bloom_level: Comprender
+    - title: Mejora de la colaboración mediante agentes
+      duration_minutes: 7
+      bloom_level: Comprender
+      topics:
+      - title: Mejora de la colaboración mediante agentes
+        duration_minutes: 7
+        bloom_level: Comprender
+    - title: Examen de los controles de gobernanza de TI para tus agentes
+      duration_minutes: 9
+      bloom_level: Comprender
+      topics:
+      - title: Examen de los controles de gobernanza de TI para tus agentes
+        duration_minutes: 9
+        bloom_level: Comprender
+    - title: Evaluación del módulo
+      duration_minutes: 5
+      bloom_level: Comprender
+      topics:
+      - title: Evaluación del módulo
+        duration_minutes: 5
+        bloom_level: Comprender
+    lab_activities: []
+  - title: Módulo 2. Exploración de agentes de Microsoft 365 Copilot precompilados
+    summary: Módulo 2. Exploración de agentes de Microsoft 365 Copilot precompilados
+    duration_minutes: 177
+    percent_theory: 19.77
+    percent_practice: 80.23
+    bloom_level: Aplicar
+    lessons:
+    - title: Examina al agente Analista
+      duration_minutes: 6
+      bloom_level: Comprender
+      topics:
+      - title: Examina al agente Analista
+        duration_minutes: 6
+        bloom_level: Comprender
+    - title: Examina al agente Investigador
+      duration_minutes: 6
+      bloom_level: Comprender
+      topics:
+      - title: Examina al agente Investigador
+        duration_minutes: 6
+        bloom_level: Comprender
+    - title: Examina al agente Asistente de solicitudes
+      duration_minutes: 6
+      bloom_level: Comprender
+      topics:
+      - title: Examina al agente Asistente de solicitudes
+        duration_minutes: 6
+        bloom_level: Comprender
+    - title: Examina del agente Entrenador de ideas
+      duration_minutes: 6
+      bloom_level: Comprender
+      topics:
+      - title: Examina del agente Entrenador de ideas
+        duration_minutes: 6
+        bloom_level: Comprender
+    - title: Examina del agente Asesor de escritura
+      duration_minutes: 6
+      bloom_level: Comprender
+      topics:
+      - title: Examina del agente Asesor de escritura
+        duration_minutes: 6
+        bloom_level: Comprender
+    - title: Evaluación del módulo
+      duration_minutes: 5
+      bloom_level: Comprender
+      topics:
+      - title: Evaluación del módulo
+        duration_minutes: 5
+        bloom_level: Comprender
+    lab_activities:
+    - title: 'Práctica: Análisis comparativo de fondos multiactivo para una revisión
+        interna'
+      duration_minutes: 55
+      bloom_level: Aplicar
+      objective: 'Práctica: Análisis comparativo de fondos multiactivo para una revisión
+        interna'
+      description: 'Contexto y escenario: La práctica se desarrollará en el contexto
+        de CIBEST CAPITAL. Los participantes asumirán que un equipo de inversiones
+        está realizando una revisión interna de seis fondos multiactivo ficticios
+        y necesita comprender sus diferencias antes de continuar con una evaluación
+        especializada. Descripción: Los participantes proporcionarán a Analyst información
+        histórica de los seis fondos y solicitarán una exploración inicial de los
+        datos. Posteriormente utilizarán el agente para comparar rendimiento, volatilidad,
+        composición, exposición geográfica, comisiones y nivel de riesgo. Profundizarán
+        en diferencias relevantes, comportamientos atípicos y relaciones entre variables;
+        solicitarán visualizaciones y pedirán al agente que explique los cálculos
+        o criterios utilizados. Finalmente generarán una síntesis que identifique
+        fortalezas, diferencias, riesgos observables y aspectos que deberían investigarse
+        posteriormente. No se solicitará a Analyst que seleccione un fondo ganador
+        ni que emita una recomendación de inversión. Insumos requeridos: archivos
+        Excel/CSV ficticios con seis fondos multiactivo denominados Fondo A-F y al
+        menos 24 meses de observaciones. Deberán incluir rendimiento mensual, volatilidad,
+        distribución por clases de activo, exposición geográfica, moneda, comisión
+        y categoría de riesgo. Los datos deberán contener diferencias intencionales
+        y al menos uno o dos comportamientos atípicos que puedan descubrirse mediante
+        análisis. Resultado esperado: análisis comparativo, visualizaciones, hallazgos
+        y cuestiones para profundización.'
+    - title: 'Práctica: Investigación de actualizaciones regulatorias relevantes para
+        la gestión de clientes de inversión en Estados Unidos'
+      duration_minutes: 55
+      bloom_level: Crear
+      objective: 'Práctica: Investigación de actualizaciones regulatorias relevantes
+        para la gestión de clientes de inversión en Estados Unidos'
+      description: 'Contexto y escenario: La práctica se desarrollará en el contexto
+        de CIBEST CAPITAL y de sus actividades relacionadas con servicios de inversión
+        en Estados Unidos. Los participantes asumirán que un equipo interno necesita
+        investigar actualizaciones regulatorias y publicaciones oficiales recientes
+        en Estados Unidos relacionadas con conocimiento del cliente, debida diligencia
+        y prevención del lavado de activos durante 2025-2026, con el propósito de
+        identificar información que posteriormente deberá ser evaluada por los especialistas
+        correspondientes de la organización. Descripción: Los participantes utilizarán
+        Researcher para transformar esta necesidad de seguimiento regulatorio en una
+        investigación estructurada. Indicarán al agente que deberá priorizar fuentes
+        oficiales de Estados Unidos, particularmente publicaciones de organismos como
+        la SEC, FINRA y FinCEN, y solicitarán que la investigación y sus resultados
+        sean presentados en español, aun cuando las fuentes originales se encuentren
+        en inglés. La investigación se enfocará en localizar publicaciones y actualizaciones
+        recientes relacionadas con Know Your Customer (KYC), Customer Due Diligence
+        (CDD), Anti-Money Laundering (AML), evaluación del riesgo de clientes y gestión
+        o documentación de cuentas de inversión, únicamente cuando estos temas estén
+        respaldados por las fuentes encontradas. Los participantes solicitarán a Researcher
+        que organice los hallazgos indicando, como mínimo, organismo emisor, nombre
+        de la publicación o actualización, fecha, tema, tipo de documento y resumen
+        de los principales aspectos abordados. También pedirán al agente diferenciar
+        entre reglas o disposiciones regulatorias, guías, alertas, propuestas y otras
+        publicaciones oficiales, evitando interpretar todos los documentos encontrados
+        como si generaran las mismas obligaciones. Posteriormente, seleccionarán dos
+        publicaciones o actualizaciones relevantes y utilizarán Researcher para profundizar
+        en ellas, contrastar la información disponible y explicar en español sus principales
+        elementos. A partir de esta investigación solicitarán identificar qué aspectos
+        podrían resultar de interés para los procesos de gestión de clientes de inversión
+        y qué preguntas deberían ser revisadas posteriormente por los especialistas
+        de CIBEST CAPITAL. Como parte del resultado, los participantes solicitarán
+        la creación de una matriz de seguimiento regulatorio que incluya organismo
+        emisor, publicación o actualización, fecha, tema relacionado, resumen, posible
+        área de interés para CIBEST CAPITAL, aspectos o preguntas que requieren revisión
+        especializada y referencia a la fuente oficial. Finalmente, revisarán las
+        fuentes utilizadas por Researcher y comprobarán que los principales hallazgos
+        puedan rastrearse hasta información oficial. La práctica deberá enfatizar
+        que el agente se utiliza para buscar, contrastar, organizar, traducir y sintetizar
+        información regulatoria, pero no para determinar automáticamente qué disposiciones
+        son aplicables a CIBEST CAPITAL, evaluar su nivel de cumplimiento ni sustituir
+        la interpretación de especialistas jurídicos o de compliance. Insumos requeridos:
+        No se requieren archivos previamente preparados. Researcher trabajará con
+        información pública disponible en internet correspondiente al periodo 2025-2026
+        y deberá priorizar fuentes oficiales estadounidenses, particularmente SEC,
+        FINRA y FinCEN. Las consultas y los entregables de la práctica se realizarán
+        en español, conservando las referencias a las fuentes originales. Resultado
+        esperado: Reporte de investigación en español que incluya síntesis ejecutiva,
+        publicaciones o actualizaciones regulatorias identificadas, organismos emisores,
+        fechas y temas relevantes, clasificación del tipo de publicación, profundización
+        en dos hallazgos, matriz de seguimiento regulatorio, preguntas que requieren
+        revisión especializada y referencias a las fuentes oficiales consultadas.'
+    - title: 'Práctica: Mejora de una comunicación sobre resultados de una revisión
+        de portafolio'
+      duration_minutes: 32
+      bloom_level: Crear
+      objective: 'Práctica: Mejora de una comunicación sobre resultados de una revisión
+        de portafolio'
+      description: 'Contexto y escenario: La práctica se desarrollará en el contexto
+        de CIBEST CAPITAL. Los participantes asumirán que deben mejorar una comunicación
+        preparada después de una revisión periódica ficticia del portafolio de un
+        cliente, en la que se identificaron cambios en desempeño y algunos aspectos
+        que conviene conversar con él. Descripción: Utilizarán el Asesor de escritura
+        para evaluar un borrador que contiene los resultados de la revisión pero presenta
+        problemas de extensión, estructura, claridad y tono. Primero solicitarán un
+        diagnóstico sin reescribir inmediatamente el contenido. Posteriormente aplicarán
+        las recomendaciones para mejorar la jerarquía de información, hacer visible
+        el propósito y separar hallazgos de siguientes pasos. Finalmente crearán dos
+        versiones: una comunicación dirigida al cliente, clara y comprensible, y otra
+        dirigida al equipo interno de CIBEST CAPITAL, con mayor detalle técnico. Compararán
+        cómo cambian tono, estructura y profundidad manteniendo exactamente los mismos
+        hechos. Insumo requerido: borrador ficticio de aproximadamente una página
+        con resultados de una revisión de portafolio. Deberá incluir desempeño, cambios
+        observados, dos o tres aspectos que requieren atención y próximos pasos, pero
+        presentar deliberadamente información repetida, párrafos extensos, propósito
+        poco visible y tono inconsistente. Resultado esperado: diagnóstico y dos comunicaciones
+        mejoradas para audiencias diferentes.'
+  - title: Módulo 3. Compilación y administración de un agente
+    summary: Módulo 3. Compilación y administración de un agente
+    duration_minutes: 159
+    percent_theory: 40.25
+    percent_practice: 59.75
+    bloom_level: Crear
+    lessons:
+    - title: Exploración de los componentes de un agente
+      duration_minutes: 14
+      bloom_level: Comprender
+      topics:
+      - title: Exploración de los componentes de un agente
+        duration_minutes: 14
+        bloom_level: Comprender
+    - title: Crear un agente en Copilot Chat – Parte 1
+      duration_minutes: 12
+      bloom_level: Aplicar
+      topics:
+      - title: Crear un agente en Copilot Chat – Parte 1
+        duration_minutes: 12
+        bloom_level: Aplicar
+    - title: Crear un agente en Copilot Chat – Parte 2
+      duration_minutes: 6
+      bloom_level: Aplicar
+      topics:
+      - title: Crear un agente en Copilot Chat – Parte 2
+        duration_minutes: 6
+        bloom_level: Aplicar
+    - title: Creación de un agente en SharePoint
+      duration_minutes: 7
+      bloom_level: Aplicar
+      topics:
+      - title: Creación de un agente en SharePoint
+        duration_minutes: 7
+        bloom_level: Aplicar
+    - title: Prueba y edición de agentes
+      duration_minutes: 12
+      bloom_level: Aplicar
+      topics:
+      - title: Prueba y edición de agentes
+        duration_minutes: 12
+        bloom_level: Aplicar
+    - title: Administración de agentes
+      duration_minutes: 8
+      bloom_level: Aplicar
+      topics:
+      - title: Administración de agentes
+        duration_minutes: 8
+        bloom_level: Aplicar
+    - title: Evaluación del módulo
+      duration_minutes: 5
+      bloom_level: Comprender
+      topics:
+      - title: Evaluación del módulo
+        duration_minutes: 5
+        bloom_level: Comprender
+    lab_activities:
+    - title: 'Práctica: Creación de un agente para consulta del proceso de vinculación
+        de clientes de inversión'
+      duration_minutes: 60
+      bloom_level: Crear
+      objective: 'Práctica: Creación de un agente para consulta del proceso de vinculación
+        de clientes de inversión'
+      description: 'Contexto y escenario: La práctica se desarrollará en el contexto
+        de CIBEST CAPITAL. Los participantes asumirán que desean facilitar a los colaboradores
+        la consulta de un procedimiento ficticio para la vinculación de nuevos clientes
+        de inversión, reduciendo el tiempo dedicado a localizar requisitos, responsables
+        y pasos dentro de distintos documentos. Descripción: Los participantes utilizarán
+        Agent Builder para crear un agente denominado, por ejemplo, Asistente de Vinculación
+        CIBEST – Laboratorio, dejando claro que se trata de un agente creado exclusivamente
+        con información ficticia para efectos de capacitación. Definirán como propósito
+        del agente responder consultas sobre las etapas del proceso, documentación
+        requerida, responsables, tratamiento de documentación incompleta y siguientes
+        pasos. Configurarán nombre, descripción, instrucciones, fuentes de conocimiento
+        y preguntas iniciales. Las instrucciones establecerán que el agente debe responder
+        exclusivamente a partir de los documentos proporcionados, diferenciar requisitos
+        según el caso consultado, indicar la fuente utilizada cuando sea posible y
+        no inventar políticas, requisitos, excepciones ni autorizaciones. Cuando la
+        respuesta no exista en sus fuentes deberá reconocer la limitación y orientar
+        al usuario a consultar al área responsable. Los participantes probarán posteriormente
+        cinco tipos de situaciones: una pregunta directa; una consulta que requiera
+        combinar dos documentos; un caso con documentación incompleta; una pregunta
+        ambigua que requiera solicitar información adicional; y una pregunta cuya
+        respuesta deliberadamente no exista en las fuentes. A partir de los resultados,
+        modificarán las instrucciones cuando sea necesario y volverán a probar el
+        agente para comprobar si mejora su comportamiento. Insumos requeridos: entre
+        3 y 5 documentos completamente ficticios creados específicamente para el laboratorio:
+        Procedimiento de vinculación: objetivo, alcance y etapas desde recepción de
+        solicitud hasta finalización. Matriz de requisitos documentales: requisitos
+        diferentes para al menos tres tipos de casos ficticios. Roles y responsabilidades:
+        funciones de área comercial, equipo de vinculación y responsables de validación.
+        Preguntas frecuentes: dudas habituales sobre documentación, tiempos y seguimiento.
+        Casos especiales, opcional: situaciones excepcionales y criterios ficticios
+        de escalamiento. Los documentos deberán contener información complementaria
+        para obligar al agente a consultar diferentes fuentes. También deberán omitirse
+        deliberadamente determinadas respuestas que posteriormente se utilizarán para
+        comprobar que el agente reconoce los límites de su conocimiento. Resultado
+        esperado: Asistente de Vinculación CIBEST – Laboratorio configurado y probado,
+        capaz de responder basándose en las fuentes ficticias, solicitar aclaraciones
+        cuando corresponda y reconocer cuándo no dispone de información suficiente.'
+    - title: 'Práctica: Creación de un agente de SharePoint'
+      duration_minutes: 35
+      bloom_level: Crear
+      objective: 'Práctica: Creación de un agente de SharePoint'
+      description: Un usuario de la organización compartirá pantalla del sitio de
+        SharePoint de la empresa, y el instructor guiará al usuario para que cree
+        un agente mediante el botón de Copilot y mediante la selección de archivos
+        (con base en los archivos del sitio de la organización).
+  - title: Módulo 4. Uso compartido y uso de agentes
+    summary: Módulo 4. Uso compartido y uso de agentes
+    duration_minutes: 30
+    percent_theory: 100
+    percent_practice: 0
+    bloom_level: Aplicar
+    lessons:
+    - title: Uso compartido de un agente con otros usuarios
+      duration_minutes: 6
+      bloom_level: Aplicar
+      topics:
+      - title: Uso compartido de un agente con otros usuarios
+        duration_minutes: 6
+        bloom_level: Aplicar
+    - title: Compartir un agente en Microsoft Teams
+      duration_minutes: 10
+      bloom_level: Aplicar
+      topics:
+      - title: Compartir un agente en Microsoft Teams
+        duration_minutes: 10
+        bloom_level: Aplicar
+    - title: Interacción con agentes
+      duration_minutes: 9
+      bloom_level: Aplicar
+      topics:
+      - title: Interacción con agentes
+        duration_minutes: 9
+        bloom_level: Aplicar
+    - title: Evaluación del módulo
+      duration_minutes: 5
+      bloom_level: Comprender
+      topics:
+      - title: Evaluación del módulo
+        duration_minutes: 5
+        bloom_level: Comprender
+    lab_activities: []

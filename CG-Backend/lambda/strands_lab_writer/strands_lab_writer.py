@@ -36,6 +36,7 @@ from golden_lab_example import build_golden_lab_prompt_section, construir_manifi
 from template_tokens import sanear_markdown
 from referent_check import (
     auditar_laboratorio,
+    degradar_a2e_residual,
     duracion_declarada,
     entorno_de_peticion,
     extraer_anclajes,
@@ -3410,6 +3411,18 @@ def lambda_handler(event, context):
                         objetivo_ausente = hallazgo_objetivo_ausente(verified_guide, lab_plan)
                         if objetivo_ausente:
                             referential_report.setdefault("violaciones", []).append(objetivo_ausente)
+                        # A2e: after the last repair, a name or place the repair could not
+                        # put back is a medium warning, not a reason for needs_review.
+                        if attempt >= MAX_LAB_GENERATION_ATTEMPTS:
+                            try:
+                                _a2e_bajados = degradar_a2e_residual(referential_report)
+                                if _a2e_bajados:
+                                    print(
+                                        f"  ⚠️  A2e de {lab_id}: {_a2e_bajados} hallazgo(s) "
+                                        f"sin reparar pasan a advertencia media."
+                                    )
+                            except Exception as _exc_a2e:
+                                print(f"  ⚠️  No se pudo degradar A2e en {lab_id}: {_exc_a2e}")
                         bloquean, advertencias = partir_hallazgos(
                             referential_report.get("violaciones")
                         )

@@ -4317,8 +4317,8 @@ def test_a1_sigue_marcando_ficheros_inventados_fuera_del_patron_lab():
     plan = _plan_con_ficheros(scope="Abrir Northstar_Fondos.xlsx")
     informe = auditar_plan(plan, _FUENTES)
     assert any(v["valor"] == "Northstar_Fondos.xlsx" for v in informe["violaciones"]), informe
-    # un *_Lab fuera de prerequisites/scope no se acepta por el patron
-    plan = _plan_con_ficheros(consideraciones=["Guardar Informe_Final_Lab.xlsx"])
+    # un *_Lab fuera de lab_plans[n] y de special_considerations no se acepta por el patron
+    plan = {**_plan_con_ficheros(), "overall_objectives": ["Guardar Informe_Final_Lab.xlsx"]}
     informe = auditar_plan(plan, _FUENTES)
     assert any(v["valor"] == "Informe_Final_Lab.xlsx" for v in informe["violaciones"]), informe
 
@@ -4332,6 +4332,174 @@ def test_plan_fictitious_files_ok_cero_restaura_el_comportamiento_anterior():
         os.environ.pop("PLAN_FICTITIOUS_FILES_OK", None)
     assert any(v["valor"] == "Casos_Especiales_Lab.docx" for v in informe["violaciones"]), informe
     assert auditar_plan(plan, _FUENTES)["ok"]
+
+
+# --------------------------------------------------------------------------- #
+# QA6 (30/11/2026): A1 en special_considerations, A2e con siglas, reparación
+# --------------------------------------------------------------------------- #
+
+_QA6 = os.path.join(_HERE, "test_data", "qa6")
+
+
+def _qa6(nombre):
+    with open(os.path.join(_QA6, nombre), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_a1_acepta_fondo_a_a_f_declarado_en_special_considerations_del_plan_qa6():
+    """QA6: «Fondo_A.csv a Fondo_F.csv» en special_considerations dejó ok:false."""
+    import yaml
+    from manual_context import flatten_to_text
+
+    fuentes = flatten_to_text(yaml.safe_load(_qa6("outline.yaml")))
+    plan = json.loads(_qa6("plan_special.json"))
+    informe = auditar_plan(plan, fuentes)
+    assert informe["ok"], informe["violaciones"]
+    os.environ["PLAN_FICTITIOUS_FILES_OK"] = "0"
+    try:
+        antes = auditar_plan(plan, fuentes)
+    finally:
+        os.environ.pop("PLAN_FICTITIOUS_FILES_OK", None)
+    assert {v["valor"] for v in antes["violaciones"]} == {"Fondo_A.csv", "Fondo_F.csv"}, antes
+
+
+def test_a1_fichero_con_id_acepta_rangos_y_rechaza_lo_no_declarado():
+    from referent_check import _fichero_con_id_del_temario as con_id
+
+    fuentes = "Seis fondos multiactivo denominados Fondo A-F y al menos 24 meses."
+    assert con_id("Fondo_A.csv", fuentes) and con_id("Fondo_C.csv", fuentes)
+    assert con_id("Fondo_F.csv", fuentes)
+    assert not con_id("Fondo_G.csv", fuentes)
+    assert not con_id("Cartera_A.csv", fuentes)
+    assert con_id("Fondo_B.csv", "Los fondos A a D se comparan")
+    assert not con_id("Fondo_E.csv", "Los fondos A a D se comparan")
+    assert con_id("Fondo_3.csv", "Fondos 1 al 6 del portafolio")
+    assert con_id("Fondo_2.csv", "Revisar el Fondo 2 completo")
+
+
+def test_a1_ficheros_inventados_siguen_marcados_en_special_considerations():
+    plan = {
+        "special_considerations": [
+            "ARCHIVOS DE INSUMO: Northstar_Fondos.xlsx y Fondo_G.csv para el laboratorio."
+        ]
+    }
+    fuentes = "Los fondos A a D se comparan durante 24 meses."
+    valores = {v["valor"] for v in auditar_plan(plan, fuentes)["violaciones"]}
+    assert "Northstar_Fondos.xlsx" in valores and "Fondo_G.csv" in valores, valores
+
+
+def test_a1_acepta_lab_en_cualquier_campo_de_lab_plans_y_en_special_considerations():
+    plan = {
+        "lab_plans": [{**_LAB_PLAN, "objectives": ["Cargar CIBEST_Casos_Lab.docx"]}],
+        "special_considerations": ["Preparar CIBEST_Matriz_Lab.xlsx antes de la sesion"],
+    }
+    assert auditar_plan(plan, _FUENTES)["ok"], auditar_plan(plan, _FUENTES)["violaciones"]
+
+
+def test_a2e_las_siglas_y_formas_normalizadas_cuentan_como_presentes():
+    from referent_check import _alias_presente as alias
+
+    assert alias("Columna Exposicion_EEUU_% del archivo", "Estados Unidos")
+    assert alias("Operaciones en EE.UU. y Europa", "Estados Unidos")
+    assert alias("clientes de USA", "Estados Unidos")
+    assert alias("El proceso KYC de la mesa", "Know Your Customer")
+    assert alias("Revisión AML periódica", "Anti-Money Laundering")
+    assert not alias("Operaciones en México", "Estados Unidos")
+    assert not alias("Proceso de vinculación", "Know Your Customer")
+    os.environ["A2E_ALIASES"] = "0"
+    try:
+        assert not alias("Exposicion_EEUU_%", "Estados Unidos")
+    finally:
+        os.environ.pop("A2E_ALIASES", None)
+
+
+def test_a2e_qa6_02_00_01_estados_unidos_con_eeuu_ya_no_es_hallazgo():
+    """QA6: la guía usa Exposicion_EEUU_% y dejaba el lab en needs_review."""
+    from referent_check import auditar_anclajes
+    temario, lab = _qa6("outline.yaml"), _qa6("lab-02-00-01.md")
+    assert auditar_anclajes(temario, lab) == []
+    os.environ["A2E_ALIASES"] = "0"
+    try:
+        antes = [v["esperado"] for v in auditar_anclajes(temario, lab)]
+    finally:
+        os.environ.pop("A2E_ALIASES", None)
+    assert antes == ["Estados Unidos"], antes
+
+
+def test_a2e_qa6_03_00_02_la_reparacion_reinserta_el_termino_sin_dañar_la_guia():
+    """QA6: Know Your Customer «sustituido» por CIBEST CAPITAL; el antiguo reemplazo
+    habría cambiado el nombre de la organización por el término."""
+    from referent_check import auditar_anclajes
+    temario, lab = _qa6("outline.yaml"), _qa6("lab-03-00-02.md")
+    antes = {v["esperado"] for v in auditar_anclajes(temario, lab) if v["confianza"] == "alta"}
+    assert {"Estados Unidos", "Know Your Customer"} <= antes, antes
+    reparada = reparar_anclajes_en_guia(lab, temario)
+    assert auditar_anclajes(temario, reparada) == []
+    assert reparada.count("CIBEST CAPITAL") == lab.count("CIBEST CAPITAL")
+    assert reparada.startswith(lab.rstrip())
+    assert reparada.count("Esta práctica usa") == 1
+    os.environ["A2E_REINSERT"] = "0"
+    try:
+        sin = reparar_anclajes_en_guia(lab, temario)
+    finally:
+        os.environ.pop("A2E_REINSERT", None)
+    assert sin.count("CIBEST CAPITAL") < lab.count("CIBEST CAPITAL")
+
+
+def test_a2e_la_reparacion_agrega_una_segunda_frase_si_la_primera_no_lista_el_nombre():
+    lab = (
+        "## Descripción General\n"
+        "En el contexto de CIBEST CAPITAL se revisan fondos.\n\n"
+        "### Paso 1: Revisar\n"
+        "1. Anote la sede. No incluya recomendaciones de inversión.\n"
+        "Entregue la Presentación ejecutiva.\n\n"
+        "Esta práctica usa Hoja de cálculo. / This practice uses Hoja de cálculo.\n"
+    )
+    reparada = reparar_anclajes_en_guia(lab, _TEMARIO_CIBEST)
+    assert "Esta práctica también usa El Salvador" in reparada, reparada
+    assert reparada.count("Esta práctica usa") == 1
+    assert reparar_anclajes_en_guia(reparada, _TEMARIO_CIBEST) == reparada
+
+
+def test_a2e_degradar_lo_no_reparado_a_media_y_respetar_el_flag():
+    from referent_check import degradar_a2e_residual
+
+    def informe():
+        return {
+            "violaciones": [
+                {"verificacion": "A2e", "confianza": "alta", "detalle": "omision", "rol": "lugar", "valor": "a"},
+                {"verificacion": "A2e", "confianza": "alta", "detalle": "reemplazo", "rol": "entidad", "valor": "b"},
+                {"verificacion": "A2e", "confianza": "alta", "detalle": "prohibicion", "rol": "prohibicion", "valor": "c"},
+                {"verificacion": "A2e", "confianza": "alta", "detalle": "omision", "rol": "entregable", "valor": "d"},
+                {"verificacion": "B1", "confianza": "alta", "valor": "e"},
+            ]
+        }
+
+    uno = informe()
+    assert degradar_a2e_residual(uno) == 2
+    assert [v["confianza"] for v in uno["violaciones"]] == ["media", "media", "alta", "alta", "alta"]
+    assert uno["violaciones"][0].get("degradado") is True
+    os.environ["A2E_DEGRADE"] = "0"
+    try:
+        dos = informe()
+        assert degradar_a2e_residual(dos) == 0
+        assert all(v["confianza"] == "alta" for v in dos["violaciones"])
+    finally:
+        os.environ.pop("A2E_DEGRADE", None)
+
+
+def test_el_writer_degrada_a2e_en_el_ultimo_intento_sin_bloquear():
+    ruta = os.path.join(_HERE, "lambda", "strands_lab_writer", "strands_lab_writer.py")
+    codigo = open(ruta, encoding="utf-8").read()
+    assert "degradar_a2e_residual(referential_report)" in codigo
+    assert "if attempt >= MAX_LAB_GENERATION_ATTEMPTS:" in codigo
+    assert "except Exception as _exc_a2e" in codigo
+
+
+def test_las_dos_copias_de_referent_check_son_identicas():
+    a = open(os.path.join(_HERE, "lambda", "strands_lab_planner", "referent_check.py"), "rb").read()
+    b = open(os.path.join(_HERE, "lambda", "strands_lab_writer", "referent_check.py"), "rb").read()
+    assert a == b
 
 
 if __name__ == "__main__":

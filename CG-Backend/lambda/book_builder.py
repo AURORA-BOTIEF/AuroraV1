@@ -1303,8 +1303,104 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                 if len(entries) >= max_entries:
                     return entries[:max_entries]
 
+    _completar_glosario(entries, sorted_modules, is_spanish, outline_data, add_entry)
     entries.sort(key=lambda e: e["term"].lower())
     return entries[:max_entries]
+
+
+_EVALUACION_RE = re.compile(
+    r"(?i)evaluaci[oó]n del m[oó]dulo|m[oó]dulo de evaluaci[oó]n|module (?:assessment|evaluation)|knowledge check"
+)
+_RESUMEN_H_RE = re.compile(
+    r"(?im)^#{2,4}\s*(?:resumen(?: de la demostraci[oó]n)?|contexto|summary|demonstration summary|"
+    r"context|visi[oó]n general[^\n]*|overview)\s*$"
+)
+
+
+def _resumen_de_leccion(contenido: str) -> str:
+    """First explanatory paragraph of a lesson summary or context section, plain text."""
+    for m in _RESUMEN_H_RE.finditer(contenido or ""):
+        for linea in contenido[m.end():].splitlines():
+            s = linea.strip()
+            if not s:
+                continue
+            if s.startswith(("#", "```", "---")):
+                break
+            if re.match(r"^\s*[-*|>]", s):
+                continue
+            s = re.sub(r"[*`_]+", "", s)
+            s = re.sub(r"\s+", " ", s).strip()
+            if len(s) < 40:
+                continue
+            if len(s) <= 260:
+                return s
+            corte = s.rfind(". ", 0, 258)
+            if corte >= 60:
+                return s[: corte + 1]
+            return s[:256].rsplit(" ", 1)[0] + "…"
+    return ""
+
+
+def _completar_glosario(entries: list, sorted_modules: list, is_spanish: bool, outline_data, add_entry) -> None:
+    """Reach a reasonable minimum of real terms when the lessons give few.
+
+    Lesson titles of the syllabus (or of the book when there is no syllabus) become
+    terms; the definition is the lesson's own summary or context paragraph. They
+    spread across modules, never include evaluations, and are marked with their
+    source. ``GLOSSARY_MIN_TERMS`` (default 10) sets the floor; ``0`` turns this off.
+    """
+    try:
+        minimo = int(os.environ.get("GLOSSARY_MIN_TERMS", "10"))
+    except ValueError:
+        minimo = 10
+    if minimo <= 0 or len(entries) >= minimo:
+        return
+    import unicodedata
+
+    def _norm(texto):
+        base = unicodedata.normalize("NFD", str(texto or ""))
+        base = "".join(c for c in base if unicodedata.category(c) != "Mn").lower()
+        return re.sub(r"[^a-z0-9]+", " ", base).strip()
+
+    candidatos_por_modulo: list = []
+    temario = None
+    if isinstance(outline_data, dict):
+        temario = outline_data.get("course") if isinstance(outline_data.get("course"), dict) else outline_data
+    modulos_temario = list((temario or {}).get("modules") or ())
+    for idx, (_, datos) in enumerate(sorted_modules):
+        lecciones = [l for l in (datos or {}).get("lessons", []) if not l.get("is_intro")]
+        lista = []
+        outline_lessons = (modulos_temario[idx].get("lessons") or ()) if idx < len(modulos_temario) else ()
+        if outline_lessons:
+            for j, ol in enumerate(outline_lessons):
+                titulo = ol.get("title") if isinstance(ol, dict) else str(ol)
+                if not titulo or _EVALUACION_RE.search(titulo):
+                    continue
+                contenido = ""
+                for leccion in lecciones:
+                    if _norm(titulo) and _norm(titulo) in _norm(leccion.get("title")):
+                        contenido = leccion.get("content", "")
+                        break
+                else:
+                    if j < len(lecciones):
+                        contenido = lecciones[j].get("content", "")
+                lista.append((_termino_del_temario(titulo) or titulo, contenido, "temario"))
+        else:
+            for leccion in lecciones:
+                titulo = leccion.get("title") or ""
+                titulo = re.sub(
+                    r"(?i)^\s*(?:\d+(?:\.\d+)*\s*:?\s*)?(?:demo(?:straci[oó]n)?|demonstration|lab)\s*:\s*", "", titulo
+                )
+                if titulo and not _EVALUACION_RE.search(titulo):
+                    lista.append((_termino_del_temario(titulo) or titulo, leccion.get("content", ""), "leccion"))
+        candidatos_por_modulo.append(lista)
+    posicion = 0
+    while len(entries) < minimo and any(posicion < len(l) for l in candidatos_por_modulo):
+        for lista in candidatos_por_modulo:
+            if posicion < len(lista) and len(entries) < minimo:
+                termino, contenido, fuente = lista[posicion]
+                add_entry(termino, _resumen_de_leccion(contenido), "", fuente=fuente)
+        posicion += 1
 
 
 def clean_glossary_term(term: str) -> str:
@@ -1370,11 +1466,44 @@ def extract_definition_after_heading(lines: list, heading_idx: int) -> str:
         return line
     return ""
 
+_PLANTILLA_GLOSARIO_RE = re.compile(
+    r"^(?:"
+    r"conceptos? demostrados?(?: por el instructor)?|concepts? demonstrated(?: by the instructor)?|"
+    r"referencia a la demostracion(?: del instructor)?|"
+    r"(?:reference to the )?instructor demonstration(?: reference)?|"
+    r"resumen de la demostracion|(?:summary of the |the )?demonstration summary|summary of the demonstration|"
+    r"resultados? esperados?|expected (?:results?|outcomes?)|"
+    r"contexto|context|duracion estimada|estimated duration|"
+    r"objetivos? del capitulo|chapter objectives?|mapa de contenidos|content map|"
+    r"criterios? (?:comprobables?|de [a-z ]+)|confirmacion(?: para los alumnos)?|"
+    r"actividad de demostracion|demostracion del instructor|nota importante.*|"
+    r"referencias bibliograficas|bibliographic references|"
+    r"objetivos de aprendizaje|learning objectives"
+    r")$"
+)
+
+
+def _es_encabezado_de_plantilla(term: str) -> bool:
+    """A demo/lab template heading is not a glossary term.
+
+    ``GLOSSARY_TEMPLATE_FILTER=0`` turns the filter off.
+    """
+    if os.environ.get("GLOSSARY_TEMPLATE_FILTER", "1") == "0":
+        return False
+    import unicodedata
+    texto = unicodedata.normalize("NFD", str(term or ""))
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn").lower()
+    texto = re.sub(r"[^a-z0-9]+", " ", texto).strip()
+    return bool(texto) and _PLANTILLA_GLOSARIO_RE.match(texto) is not None
+
+
 def is_valid_glossary_term(term: str, is_spanish: bool = True) -> bool:
     """Basic filter for glossary candidate terms."""
     if not term:
         return False
     t = term.strip()
+    if _es_encabezado_de_plantilla(t):
+        return False
     if len(t) < 3 or len(t) > 80:
         return False
     if len(t.split()) > 7:
