@@ -55,6 +55,8 @@ from measurable_evidence import (
     reparar_validacion_no_medible,
 )
 from reading_budget import (
+    completar_filas_anexo,
+    hallazgo_filas_completadas,
     hallazgo_lectura,
     medir_lectura,
     mensaje_acortar,
@@ -3261,6 +3263,22 @@ def lambda_handler(event, context):
                         # counted apart. While attempts remain, ask for a shorter
                         # draft with the actual counts. The last attempt records a
                         # medium finding and still ships the lab.
+                        # Annex rows: each fund or entity keeps at least
+                        # ANNEX_MIN_ROWS data rows (ANNEX_FILL_ROWS=0 disables).
+                        # It never blocks the lab and records a low finding.
+                        try:
+                            verified_guide, _filas_agregadas = completar_filas_anexo(
+                                verified_guide
+                            )
+                        except Exception as _exc_filas:
+                            _filas_agregadas = {}
+                            print(f"  ⚠️ Anexo: no se pudo completar filas ({_exc_filas})")
+                        _hallazgo_filas = hallazgo_filas_completadas(_filas_agregadas)
+                        if _hallazgo_filas:
+                            print(f"  🔧 Anexo de {lab_id}: filas completadas {_filas_agregadas}")
+                            referential_report.setdefault("violaciones", []).append(
+                                _hallazgo_filas
+                            )
                         medida_lectura = medir_lectura(
                             verified_guide,
                             duracion_declarada(verified_guide)

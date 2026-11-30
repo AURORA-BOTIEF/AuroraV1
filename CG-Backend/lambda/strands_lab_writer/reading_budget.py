@@ -69,6 +69,34 @@ def tope_de_anexo() -> int:
     return _entero("LAB_ANNEX_MAX_WORDS", _TOPE_ANEXO)
 
 
+def tope_de_anexo_datos() -> int:
+    """Cap for a data-table annex. ``ANNEX_DATA_MAX_WORDS=0`` disables it (default 700)."""
+    try:
+        valor = int(os.environ.get("ANNEX_DATA_MAX_WORDS", "700"))
+    except (TypeError, ValueError):
+        valor = 700
+    return max(0, valor)
+
+
+def _anexo_es_de_datos(anexo: str) -> bool:
+    """A table the student pastes: a pipe table or a fence with three or more delimited rows."""
+    filas = [
+        linea for linea in (anexo or "").splitlines()
+        if linea.strip() and not linea.lstrip().startswith("#")
+        and ("|" in linea or linea.count(",") >= 3 or "\t" in linea)
+    ]
+    return len(filas) >= 4
+
+
+def tope_efectivo_de_anexo(anexo: str, base: int) -> int:
+    """Base cap, or the data-table cap when the annex is a data table and it is higher."""
+    tope = int(base or 0)
+    datos = tope_de_anexo_datos()
+    if datos > tope and anexo and _anexo_es_de_datos(anexo):
+        return datos
+    return tope
+
+
 def reintento_habilitado() -> bool:
     """``READING_BUDGET_RETRY=0`` records the overrun and ships the lab."""
     return os.getenv("READING_BUDGET_RETRY", "1").strip().lower() not in _APAGADO
@@ -140,6 +168,8 @@ def medir_lectura(markdown: str, minutos) -> dict:
             "duracion": 0,
         }
     excede_cuerpo = palabras > presupuesto["palabras_max"]
+    presupuesto = dict(presupuesto)
+    presupuesto["anexo_max"] = tope_efectivo_de_anexo(anexo, presupuesto["anexo_max"])
     excede_anexo = palabras_anexo > _tope_con_tolerancia(presupuesto["anexo_max"])
     informe = {
         "excede": excede_cuerpo or excede_anexo,
@@ -173,12 +203,14 @@ def texto_para_prompt(minutos, en_espanol: bool = True) -> str:
 El alumno lee unas {presupuesto['velocidad_lectura']} palabras por minuto. Esta práctica dura {presupuesto['declarada']} minutos.
 - Prosa que el alumno lee, sin cercas de código y sin el anexo de datos ficticios: como máximo {presupuesto['palabras_max']} palabras ({presupuesto['palabras_por_minuto']} palabras por minuto declarado). Eso son unos {presupuesto['minutos_lectura']} minutos de lectura, el {int(presupuesto['fraccion'] * 100)}% del hueco. El resto es para ejecutar, esperar y comprobar.
 - El apartado «Anexo (datos ficticios)» no entra en esas {presupuesto['palabras_max']} palabras. Su tope propio es {presupuesto['anexo_max']} palabras: solo las filas que los pasos usan.
+- Si el anexo es una tabla de datos por fondo o entidad, incluye al menos {_min_filas_anexo()} filas de datos por cada fondo o entidad (un anexo de tablas de datos puede llegar a {tope_de_anexo_datos()} palabras). Si hay que recortar, recorta el texto, no esas filas.
 - No añadas contexto, teoría ni ejemplos para alargar. Si no cabe, recorta las explicaciones y deja los pasos.
 """
     return f"""READING BUDGET (HARD REQUIREMENT: MOST OF THE SLOT IS FOR DOING):
 A student reads about {presupuesto['velocidad_lectura']} words per minute. This lab lasts {presupuesto['declarada']} minutes.
 - Prose the student reads, excluding code fences and the fictitious-data annex: at most {presupuesto['palabras_max']} words ({presupuesto['palabras_por_minuto']} words per declared minute). That is about {presupuesto['minutos_lectura']} minutes of reading, {int(presupuesto['fraccion'] * 100)}% of the slot. The rest is for doing, waiting, and checking.
 - The "Annex (fictitious data)" section does not count toward those {presupuesto['palabras_max']} words. Its own cap is {presupuesto['anexo_max']} words: only the rows the steps use.
+- If the annex is a data table per fund or entity, include at least {_min_filas_anexo()} data rows for every fund or entity (a data-table annex may reach {tope_de_anexo_datos()} words). If something must be cut, cut prose, not those rows.
 - Do not add context, theory, or examples to make the lab longer. If it does not fit, cut the explanations and keep the steps.
 """
 
@@ -474,6 +506,118 @@ def _recortar_anexo(anexo: str, max_palabras: int) -> str:
     if recorto:
         _anotar_recorte(vivas)
     return "\n".join(vivas)
+
+
+_MESES_RELLENO = (12, 6, 18, 3, 9, 15, 21, 24, 1)
+
+
+def _celdas_de_fila(linea: str) -> list:
+    texto = linea.strip()
+    if texto.startswith("|"):
+        texto = texto[1:]
+    if texto.endswith("|"):
+        texto = texto[:-1]
+    return [celda.strip() for celda in texto.split("|")]
+
+
+def _es_separador_tabla(linea: str) -> bool:
+    return bool(re.match(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", linea or ""))
+
+
+def completar_filas_anexo(markdown: str) -> tuple:
+    """Give every fund or entity of a sampled data table at least ``ANNEX_MIN_ROWS`` rows.
+
+    Only pipe tables whose first column repeats (several rows per fund) and whose
+    second column is a month number are touched. A fund with fewer rows gets copies
+    of its own first row (bold anomaly marks are dropped in the copy; the marked
+    rows themselves stay as written) at unused months. ``ANNEX_FILL_ROWS=0`` leaves the annex as written. Nothing is deleted,
+    nothing is raised: it returns ``(text, {entity: rows_added})``.
+    """
+    texto = markdown or ""
+    if os.environ.get("ANNEX_FILL_ROWS", "1") == "0":
+        return texto, {}
+    coincidencia = _ANEXO_RE.search(texto)
+    if not coincidencia:
+        return texto, {}
+    minimo = _min_filas_anexo()
+    resto = texto[coincidencia.end():]
+    siguiente = re.search(r"\n##\s+(?!#)", resto)
+    fin = coincidencia.end() + (siguiente.start() if siguiente else len(resto))
+    cabeza = texto[:coincidencia.end()]
+    cuerpo = texto[coincidencia.end():fin]
+    cola = texto[fin:]
+    lineas = cuerpo.split("\n")
+    agregadas: dict = {}
+    salida: list = []
+    i = 0
+    while i < len(lineas):
+        if not lineas[i].lstrip().startswith("|"):
+            salida.append(lineas[i])
+            i += 1
+            continue
+        j = i
+        while j < len(lineas) and lineas[j].lstrip().startswith("|"):
+            j += 1
+        bloque = lineas[i:j]
+        i = j
+        if len(bloque) < 4 or not _es_separador_tabla(bloque[1]):
+            salida.extend(bloque)
+            continue
+        filas = []
+        for linea in bloque[2:]:
+            celdas = _celdas_de_fila(linea)
+            entidad = celdas[0].replace("*", "").strip() if celdas else ""
+            filas.append((entidad, celdas, "**" in linea))
+        entidades = [f[0] for f in filas if f[0]]
+        mes_ok = all(len(f[1]) > 1 and f[1][1].replace("*", "").strip().isdigit() for f in filas)
+        repetida = any(entidades.count(e) >= 2 for e in set(entidades))
+        if len(set(entidades)) < 2 or not mes_ok or not repetida:
+            salida.extend(bloque)
+            continue
+        nuevo = bloque[:2]
+        ultimo = {}
+        for k, (entidad, _celdas, _neg) in enumerate(filas):
+            ultimo[entidad] = k
+        extras: dict = {}
+        for entidad in dict.fromkeys(entidades):
+            propias = [f for f in filas if f[0] == entidad]
+            faltan = minimo - len(propias)
+            if faltan <= 0:
+                continue
+            base = next((f for f in propias if not f[2]), None) or propias[0]
+            usados = {f[1][1].replace("*", "").strip() for f in propias}
+            candidatos = [str(m) for m in _MESES_RELLENO if str(m) not in usados]
+            nuevas = []
+            for mes in candidatos[:faltan]:
+                celdas = [celda.replace("**", "").strip() for celda in base[1]]
+                celdas[1] = mes
+                nuevas.append("| " + " | ".join(celdas) + " |")
+            if nuevas:
+                extras[entidad] = nuevas
+                agregadas[entidad] = agregadas.get(entidad, 0) + len(nuevas)
+        for k, linea in enumerate(bloque[2:]):
+            nuevo.append(linea)
+            entidad = filas[k][0]
+            if entidad in extras and ultimo.get(entidad) == k:
+                nuevo.extend(extras[entidad])
+        salida.extend(nuevo)
+    if not agregadas:
+        return texto, {}
+    return cabeza + "\n".join(salida) + cola, agregadas
+
+
+def hallazgo_filas_completadas(agregadas: dict) -> Optional[dict]:
+    """Low-confidence note: rows were copied so each fund keeps the minimum."""
+    if not agregadas:
+        return None
+    detalle = ", ".join(f"{k} +{v}" for k, v in agregadas.items())
+    return {
+        "valor": f"Anexo: filas completadas hasta el mínimo por fondo ({detalle})",
+        "tipo": "anexo",
+        "inicio": 0,
+        "confianza": "baja",
+        "verificacion": "R7",
+    }
 
 
 def recortar_a_presupuesto(markdown: str, minutos) -> str:

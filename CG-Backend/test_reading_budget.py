@@ -299,6 +299,114 @@ def test_el_recorte_reparte_filas_entre_los_seis_fondos():
     assert recortado.count("```") % 2 == 0
 
 
+def _tabla_anexo(filas_por_fondo, relleno=0):
+    cab = "| Fondo | Mes | Rend | Vol | Moneda |\n|---|---|---|---|---|\n"
+    filas = ""
+    for fondo, meses in filas_por_fondo.items():
+        for mes in meses:
+            filas += f"| {fondo} | {mes} | 0.5 | 1.2 | USD |\n"
+    extra = (" ".join(["dato"] * relleno) + "\n") if relleno else ""
+    return "## Anexo (datos ficticios)\n\n" + cab + filas + extra
+
+
+def _lab_con_anexo(anexo):
+    return "# Lab 01-00-01: Lectura\n\n## Descripcion General\nTexto breve.\n\n" + anexo
+
+
+def test_un_anexo_de_tablas_de_datos_usa_el_tope_de_700_palabras():
+    modulo = _lectura()
+    os.environ.pop("ANNEX_DATA_MAX_WORDS", None)
+    os.environ.pop("LAB_ANNEX_MAX_WORDS", None)
+    anexo = _tabla_anexo({"Fondo A": [1, 12, 24], "Fondo B": [1, 12, 24]}, relleno=600)
+    medida = modulo.medir_lectura(_lab_con_anexo(anexo), 55)
+    assert medida["anexo_max"] == 700, medida
+    assert not medida["excede_anexo"], medida
+    # un anexo en prosa, sin tabla de datos, sigue con el tope base
+    prosa = "## Anexo (datos ficticios)\n\n" + " ".join(["palabra"] * 650) + "\n"
+    medida_prosa = modulo.medir_lectura(_lab_con_anexo(prosa), 55)
+    assert medida_prosa["anexo_max"] == 500, medida_prosa
+    assert medida_prosa["excede_anexo"], medida_prosa
+
+
+def test_annex_data_max_words_cero_devuelve_el_tope_base():
+    modulo = _lectura()
+    anexo = _tabla_anexo({"Fondo A": [1, 12, 24], "Fondo B": [1, 12, 24]}, relleno=600)
+    os.environ["ANNEX_DATA_MAX_WORDS"] = "0"
+    try:
+        medida = modulo.medir_lectura(_lab_con_anexo(anexo), 55)
+    finally:
+        os.environ.pop("ANNEX_DATA_MAX_WORDS", None)
+    assert medida["anexo_max"] == 500, medida
+    assert medida["excede_anexo"], medida
+
+
+def test_el_prompt_pide_al_menos_tres_filas_por_fondo():
+    modulo = _lectura()
+    es = modulo.texto_para_prompt(55, en_espanol=True)
+    en = modulo.texto_para_prompt(55, en_espanol=False)
+    assert "al menos 3 filas de datos" in es
+    assert "at least 3 data rows" in en
+
+
+def test_completar_filas_deja_cada_fondo_con_el_minimo_sin_borrar_nada():
+    modulo = _lectura()
+    anexo = _tabla_anexo({"Fondo A": [1, 12, 24], "Fondo B": [1, 24], "Fondo C": [1], "Fondo D": [1, 24]})
+    lab = _lab_con_anexo(anexo)
+    nuevo, agregadas = modulo.completar_filas_anexo(lab)
+    assert agregadas == {"Fondo B": 1, "Fondo C": 2, "Fondo D": 1}, agregadas
+    for fondo in ("Fondo A", "Fondo B", "Fondo C", "Fondo D"):
+        assert nuevo.count(f"| {fondo} |") == 3, (fondo, nuevo)
+    for linea in lab.splitlines():
+        assert linea in nuevo.splitlines()
+    assert "|---|---|---|---|---|" in nuevo
+    # no hay filas duplicadas con el mismo mes dentro de un fondo
+    filas = [l for l in nuevo.splitlines() if l.startswith("| Fondo ")]
+    assert len(filas) == len({tuple(l.split("|")[1:3]) for l in filas})
+    hallazgo = modulo.hallazgo_filas_completadas(agregadas)
+    assert hallazgo["confianza"] == "baja" and hallazgo["verificacion"] == "R7"
+    assert modulo.hallazgo_filas_completadas({}) is None
+
+
+def test_completar_filas_no_toca_tablas_de_rangos_y_copia_sin_marcas_de_anomalia():
+    modulo = _lectura()
+    rangos = (
+        "## Anexo (datos ficticios)\n\n| Fondo | Rango | Notas |\n|---|---|---|\n"
+        "| Fondo A | 0.3 a 1.2 | estable |\n| Fondo B | 0.1 a 0.6 | conservador |\n"
+    )
+    nuevo, agregadas = modulo.completar_filas_anexo(_lab_con_anexo(rangos))
+    assert agregadas == {} and rangos in nuevo
+    solo_anomalia = (
+        "## Anexo (datos ficticios)\n\n| Fondo | Mes | Rend |\n|---|---|---|\n"
+        "| **Fondo C** | 18 | **12.5** |\n| **Fondo C** | 19 | **9.9** |\n| Fondo A | 1 | 0.5 |\n| Fondo A | 12 | 0.4 |\n"
+    )
+    nuevo, agregadas = modulo.completar_filas_anexo(_lab_con_anexo(solo_anomalia))
+    assert agregadas == {"Fondo C": 1, "Fondo A": 1}, agregadas
+    assert nuevo.count("**Fondo C**") == 2
+    copia = [l for l in nuevo.splitlines() if l.startswith("| Fondo C |")]
+    assert len(copia) == 1 and "**" not in copia[0], copia
+
+
+def test_annex_fill_rows_cero_deja_el_anexo_como_lo_escribio_el_modelo():
+    modulo = _lectura()
+    lab = _lab_con_anexo(_tabla_anexo({"Fondo A": [1, 12, 24], "Fondo B": [1]}))
+    os.environ["ANNEX_FILL_ROWS"] = "0"
+    try:
+        nuevo, agregadas = modulo.completar_filas_anexo(lab)
+    finally:
+        os.environ.pop("ANNEX_FILL_ROWS", None)
+    assert nuevo == lab and agregadas == {}
+    # y sin anexo no hace nada
+    sin_anexo, nada = modulo.completar_filas_anexo("# Lab\n\nTexto")
+    assert sin_anexo == "# Lab\n\nTexto" and nada == {}
+
+
+def test_el_writer_cablea_el_relleno_de_filas_sin_bloquear():
+    ruta = os.path.join(_HERE, "lambda", "strands_lab_writer", "strands_lab_writer.py")
+    codigo = open(ruta, encoding="utf-8").read()
+    assert "completar_filas_anexo(" in codigo and "hallazgo_filas_completadas(" in codigo
+    assert "except Exception as _exc_filas" in codigo
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     pruebas = [

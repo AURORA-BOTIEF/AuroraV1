@@ -808,6 +808,28 @@ def _textos_del_plan(plan: dict) -> list[tuple[str, str]]:
     return salida
 
 
+_FICTICIO_LAB_RE = re.compile(r"(?i)_Lab\.[A-Za-z0-9]{2,5}$")
+_CAMPO_PLAN_LAB_RE = re.compile(r"(?i)lab_plans\[\d+\]\.(?:prerequisites|scope)")
+
+
+def _fichero_ficticio_declarado(valor: str, campo: str, fuentes: str) -> bool:
+    """A1: a fictitious file the plan itself declares is not an undeclared source.
+
+    ``PLAN_FICTITIOUS_FILES_OK=0`` restores the old behaviour. Accepted: a name
+    derived from a locked syllabus entity (``CIBEST_Fondos_Multiactivo_Lab.xlsx``
+    when the syllabus locks CIBEST), or any ``*_Lab.<ext>`` name the plan lists in
+    ``lab_plans[n].prerequisites`` or ``lab_plans[n].scope``. ``Northstar_Fondos.xlsx``
+    stays a finding. It never blocks generation.
+    """
+    if os.environ.get("PLAN_FICTITIOUS_FILES_OK", "1") == "0":
+        return False
+    if not valor or not _FICHERO_RE.search(valor):
+        return False
+    if _fichero_derivado_del_temario(valor, fuentes):
+        return True
+    return bool(_FICTICIO_LAB_RE.search(valor) and _CAMPO_PLAN_LAB_RE.search(campo or ""))
+
+
 def auditar_plan(plan: dict, fuentes: str) -> dict:
     """A1: todo referente de fichero del plan debe estar en las fuentes.
 
@@ -831,6 +853,8 @@ def auditar_plan(plan: dict, fuentes: str) -> dict:
             if any(clave and clave in fuentes_norm for clave in claves):
                 continue
             if referente["valor"] in vistos:
+                continue
+            if _fichero_ficticio_declarado(referente["valor"], campo, fuentes):
                 continue
             vistos.add(referente["valor"])
             # ``expected_outcomes`` describe lo que el estudiante **produce**: es una

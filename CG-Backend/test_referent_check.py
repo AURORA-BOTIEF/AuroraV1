@@ -4297,6 +4297,43 @@ def test_b5_senala_una_herramienta_que_el_temario_no_nombra():
     assert any(item["tipo"] == "herramienta_temario" for item in informe["ampliaciones"]), informe
 
 
+def _plan_con_ficheros(scope="", prerequisitos=(), consideraciones=()):
+    return {
+        "lab_plans": [{**_LAB_PLAN, "scope": scope, "prerequisites": list(prerequisitos)}],
+        "special_considerations": list(consideraciones),
+    }
+
+
+def test_a1_acepta_ficheros_ficticios_lab_que_declara_el_plan():
+    plan = _plan_con_ficheros(
+        scope="Usar CIBEST_Procedimiento_Vinculacion_Lab.docx y CIBEST_FAQ_Vinculacion_Lab.docx",
+        prerequisitos=["Crear CIBEST_Fondos_Multiactivo_Lab.xlsx antes del laboratorio"],
+    )
+    informe = auditar_plan(plan, _FUENTES)
+    assert informe["ok"], informe["violaciones"]
+
+
+def test_a1_sigue_marcando_ficheros_inventados_fuera_del_patron_lab():
+    plan = _plan_con_ficheros(scope="Abrir Northstar_Fondos.xlsx")
+    informe = auditar_plan(plan, _FUENTES)
+    assert any(v["valor"] == "Northstar_Fondos.xlsx" for v in informe["violaciones"]), informe
+    # un *_Lab fuera de prerequisites/scope no se acepta por el patron
+    plan = _plan_con_ficheros(consideraciones=["Guardar Informe_Final_Lab.xlsx"])
+    informe = auditar_plan(plan, _FUENTES)
+    assert any(v["valor"] == "Informe_Final_Lab.xlsx" for v in informe["violaciones"]), informe
+
+
+def test_plan_fictitious_files_ok_cero_restaura_el_comportamiento_anterior():
+    plan = _plan_con_ficheros(scope="Usar Casos_Especiales_Lab.docx")
+    os.environ["PLAN_FICTITIOUS_FILES_OK"] = "0"
+    try:
+        informe = auditar_plan(plan, _FUENTES)
+    finally:
+        os.environ.pop("PLAN_FICTITIOUS_FILES_OK", None)
+    assert any(v["valor"] == "Casos_Especiales_Lab.docx" for v in informe["violaciones"]), informe
+    assert auditar_plan(plan, _FUENTES)["ok"]
+
+
 if __name__ == "__main__":
     pruebas = [
         (nombre, funcion)
