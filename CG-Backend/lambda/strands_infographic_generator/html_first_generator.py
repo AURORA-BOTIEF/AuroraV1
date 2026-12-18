@@ -2470,6 +2470,111 @@ def create_lab_slides_from_content(lesson: Dict, is_spanish: bool, slide_counter
     return slides
 
 
+_DEMO_TYPES = {'demo', 'demostracion', 'demostración'}
+_DEMO_TITLE_RE = re.compile(r'(^|[:\s])(demo|demostraci[oó]n)\s*:', re.IGNORECASE)
+
+
+def is_demo_lesson(lesson: Dict) -> bool:
+    """Instructor demo (watched, not done by participants), e.g. after theory-to-demo adaptation."""
+    if str(lesson.get('type') or '').lower() in _DEMO_TYPES or lesson.get('theory_to_demo'):
+        return True
+    if _DEMO_TITLE_RE.search(str(lesson.get('title') or '')):
+        return True
+    content = str(lesson.get('content') or '').lower()
+    return 'demostración en vivo realizada por el instructor' in content or \
+        'demostracion en vivo realizada por el instructor' in content or \
+        'demostración realizada por el instructor' in content
+
+
+def _demo_matches_guide(lesson_title: str, guide: Dict) -> bool:
+    """True when a demo lesson and a lab guide clearly name the same activity."""
+    def core(text: str) -> str:
+        t = _normalize_text(strip_lab_display_title(text or ''))
+        t = re.sub(r'^(?:\d+(?:\.\d+)*\s*)?(?:demo|demostracion|practica|laboratorio|lab)\s+', '', t)
+        return t.strip()
+    a = core(lesson_title)
+    b = core(guide.get('normalized_title') or guide.get('title') or '')
+    return bool(a and b and (a in b or b in a))
+
+
+def _first_table_column(section_text: str) -> List[str]:
+    """First-column cells of the first markdown table in a section (header excluded)."""
+    cells: List[str] = []
+    rows = [ln.strip() for ln in (section_text or '').splitlines() if ln.strip().startswith('|')]
+    for i, row in enumerate(rows):
+        parts = [c.strip() for c in row.strip('|').split('|')]
+        if i == 0 or not parts or re.fullmatch(r':?-{2,}:?', parts[0] or ''):
+            continue
+        if parts[0]:
+            cells.append(parts[0])
+    return cells
+
+
+def create_demo_slides_from_content(lesson: Dict, is_spanish: bool, slide_counter: int) -> List[Dict]:
+    """One activity slide for an instructor demo: objectives, what is shown, duration, guide.
+
+    Demos carry no theory slides and no "Expected results" slide; the steps and prompts
+    live in the chapter lab guide, linked without an anchor (demos have no lab section).
+    """
+    raw_title = lesson.get('title', 'Demo')
+    title = strip_lab_display_title(raw_title)
+    content = lesson.get('content', '') or ''
+
+    objectives = _section_to_bullets(_extract_markdown_section(
+        content, ['objetivos de aprendizaje', 'objetivos', 'learning objectives', 'objectives']))
+    if not objectives:
+        raw = lesson.get('objectives') or []
+        objectives = [raw] if isinstance(raw, str) else [str(o).strip() for o in raw if str(o).strip()]
+
+    concepts_section = _extract_markdown_section(
+        content, ['conceptos demostrados', 'concepts demonstrated', 'qué se demuestra', 'what is demonstrated'],
+        min_heading_level=2)
+    shown = _first_table_column(concepts_section) or _section_to_bullets(concepts_section)
+    if not shown:
+        summary = _extract_markdown_section(
+            content, ['resumen de la demostración', 'resumen de la demostracion', 'demo summary', 'demonstration summary'])
+        shown = _first_table_column(summary) or [b for b in _section_to_bullets(summary) if len(b) < 220]
+    shown = [re.sub(r'\s+', ' ', x).strip() for x in shown if x and x.strip()][:5]
+
+    blocks: List[Dict] = []
+    if objectives:
+        blocks.append({"type": "bullets", "heading": "Objetivo" if is_spanish else "Objective",
+                       "items": objectives[:3]})
+    items = list(shown)
+    mod_num = int(lesson.get('module_number') or 0)
+    pf = str(lesson.get('project_folder') or '').strip()
+    gh_org = lesson.get('github_org')
+    if pf and mod_num > 0:
+        guide = predict_github_lab_readme_url(
+            project_folder=pf, module_number=mod_num, activity_title=raw_title,
+            github_org=gh_org if isinstance(gh_org, str) else None,
+        )
+        if guide:
+            items.append(("Pasos y prompts de la demostración en la Guía de Laboratorio del capítulo: "
+                          if is_spanish else "Demo steps and prompts in the chapter Lab Guide: ")
+                         + guide.split('#', 1)[0])
+    if items:
+        blocks.append({"type": "bullets",
+                       "heading": "Qué mostrará el instructor" if is_spanish else "What the instructor will show",
+                       "items": items})
+    minutes = _extract_duration_minutes(lesson, content)
+    if minutes is not None:
+        blocks.append({"type": "bullets", "heading": "",
+                       "items": [f"{'Tiempo estimado' if is_spanish else 'Estimated time'}: "
+                                 f"{_format_duration(minutes, is_spanish)}"]})
+    return [{
+        "slide_number": slide_counter,
+        "title": title,
+        "subtitle": "Demostración del instructor" if is_spanish else "Instructor demo",
+        "layout": "lab-intro",
+        "activity_kind": "demo",
+        "content_blocks": blocks,
+        "notes": (f"Demostración del instructor: {title}. Los participantes observan; "
+                  "los pasos están en la Guía de Laboratorio." if is_spanish else
+                  f"Instructor demo: {title}. Participants watch; steps are in the Lab Guide."),
+    }]
+
+
 def create_references_slides(module_title: str, references: List[str], is_spanish: bool, slide_counter: int) -> List[Dict]:
     """Create a single reference slide using the most relevant validated links."""
     cleaned_references = [ref.strip() for ref in references if isinstance(ref, str) and ref.strip()]
@@ -4469,6 +4574,13 @@ def generate_complete_course(
                 used_guide_keys=used_lab_guide_keys
             )
 
+            if best_guide and is_demo_lesson(lesson) and not _demo_matches_guide(lesson_title, best_guide):
+                # select_best_lab_guide always returns the next unused guide; a demo only
+                # takes it when the titles really match (the chapter's practices are
+                # emitted from the outline with their own guides).
+                logger.info(f"   ↪️ Demo without its own lab-guide section: {lesson_title}")
+                best_guide = None
+
             if best_guide:
                 lesson['lab_guide'] = best_guide.get('content', '')
                 if lesson.get('duration_minutes') is None and best_guide.get('duration_minutes') is not None:
@@ -4480,7 +4592,15 @@ def generate_complete_course(
             lesson['github_org'] = _github_org_for_labs
             lesson.setdefault('module_number', current_module_number)
 
-            lab_slides = create_lab_slides_from_content(lesson, is_spanish, slide_counter)
+            if best_guide is None and is_demo_lesson(lesson):
+                # Demo sin sección propia en la guía: solo la información de la actividad.
+                lab_slides = create_demo_slides_from_content(lesson, is_spanish, slide_counter)
+            else:
+                lab_slides = create_lab_slides_from_content(lesson, is_spanish, slide_counter)
+                if is_demo_lesson(lesson):
+                    for lab_slide in lab_slides:
+                        if lab_slide.get('layout') == 'lab-intro':
+                            lab_slide['activity_kind'] = 'demo'
             for lab_slide in lab_slides:
                 lab_slide['lesson_number'] = lesson_idx
                 lab_slide['lesson_title'] = lesson_title
@@ -4740,6 +4860,15 @@ def generate_complete_course(
         'course_metadata': book_data.get('course_metadata', {}),
         'image_url_mapping': image_url_mapping
     }
+
+
+def _slide_is_fixed(slide) -> bool:
+    """Course-structure slide not counted by the per-hour slide cap (ppt_quality)."""
+    try:
+        from ppt_quality import is_fixed_slide
+    except Exception:  # noqa: BLE001 - the cap is checked again on the PPTX
+        return False
+    return is_fixed_slide(slide)
 
 
 def generate_html_output(slides: List[Dict], style: str = 'professional', image_url_mapping: Dict = None, course_title: str = "Course Presentation") -> str:
@@ -6582,7 +6711,8 @@ def generate_html_output(slides: List[Dict], style: str = 'professional', image_
         )
         bib_cls = ' bibliography-slide' if bib_slide else ''
         
-        html_parts.append(f'<div class="slide" data-slide="{slide_idx}">')
+        _fixed_attr = ' data-fixed="1"' if _slide_is_fixed(slide) else ''
+        html_parts.append(f'<div class="slide" data-slide="{slide_idx}"{_fixed_attr}>')
         
         # Special layouts for title slides
         if layout == 'intro-cover':

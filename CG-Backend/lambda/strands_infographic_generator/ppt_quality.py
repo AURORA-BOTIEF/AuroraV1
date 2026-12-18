@@ -56,6 +56,70 @@ STRUCTURAL_HTML_CLASSES = frozenset(
 )
 
 
+# Fixed course slides (cover, legal, description, objectives, agenda, chapter and
+# lesson dividers, activities, summary, references, glossary, closing) do not
+# take class time of their own, so the per-hour cap counts only the rest.
+FIXED_LAYOUTS = STRUCTURAL_LAYOUTS | frozenset(
+    {
+        "intro-intellectual-property",
+        "intro-description",
+        "intro-objectives",
+        "intro-prerequisites",
+        "intro-audience",
+        "intro-group-presentation",
+        "glossary",
+        "lab-results",
+    }
+)
+FIXED_HTML_CLASSES = STRUCTURAL_HTML_CLASSES | frozenset({"glossary-slide"})
+_FIXED_TITLE_RE = re.compile(
+    r"^\s*(referencias bibliogr|bibliographic references|resultados? esperados?|expected results?)",
+    re.IGNORECASE,
+)
+
+
+def is_fixed_slide(slide: Dict[str, Any]) -> bool:
+    """True for course-structure slides that the per-hour cap does not count."""
+    if not isinstance(slide, dict):
+        return False
+    if slide.get("fixed") is True:
+        return True
+    layout = (slide.get("layout") or "").replace("_", "-")
+    if layout in FIXED_LAYOUTS or layout.startswith("intro-"):
+        return True
+    return bool(_FIXED_TITLE_RE.match(str(slide.get("title") or "")))
+
+
+def _html_slide_is_fixed(slide_html) -> bool:
+    try:
+        if slide_html.get("data-fixed") in ("1", "true"):
+            return True
+    except AttributeError:
+        pass
+    for cls in FIXED_HTML_CLASSES:
+        if slide_html.find(class_=cls):
+            return True
+    title = slide_html.find(class_="slide-title")
+    return bool(title and _FIXED_TITLE_RE.match(title.get_text(" ", strip=True)))
+
+
+def _cap_issue(total: int, fixed: int, cap: Optional[int], label: str, hours) -> Optional[Dict[str, Any]]:
+    content = total - fixed
+    if cap is None or content <= cap:
+        return None
+    return {
+        "code": "slide_count_cap",
+        "message": (
+            f"{label} has {content} content slides (of {total}; {fixed} fixed course slides "
+            f"not counted) but cap for {hours}h is {cap}"
+        ),
+        "slide_count": total,
+        "content_slide_count": content,
+        "fixed_slide_count": fixed,
+        "cap": cap,
+    }
+
+
 class PptQualityError(Exception):
     """Raised when generated slides fail THOR PPT quality gates."""
 
@@ -230,15 +294,10 @@ def validate_slide_structure(
     """Validate infographic slide dicts before HTML/PPT export."""
     issues: List[Dict[str, Any]] = []
     cap = max_slides_for_course(course_duration_hours)
-    if cap is not None and len(slides) > cap:
-        issues.append(
-            {
-                "code": "slide_count_cap",
-                "message": f"Deck has {len(slides)} slides but cap for {course_duration_hours}h is {cap}",
-                "slide_count": len(slides),
-                "cap": cap,
-            }
-        )
+    fixed = sum(1 for s in slides or [] if is_fixed_slide(s))
+    cap_issue = _cap_issue(len(slides or []), fixed, cap, "Deck", course_duration_hours)
+    if cap_issue:
+        issues.append(cap_issue)
 
     seen: Dict[str, int] = {}
     for idx, slide in enumerate(slides or []):
@@ -283,6 +342,7 @@ def validate_slide_structure(
         "ok": not issues,
         "issues": issues,
         "slide_count": len(slides or []),
+        "fixed_slide_count": fixed,
         "slide_cap": cap,
     }
     if reject_on_issues and issues:
@@ -315,15 +375,10 @@ def validate_html_slides(
     """Validate parsed HTML slide divs prior to python-pptx conversion."""
     issues: List[Dict[str, Any]] = []
     cap = max_slides_for_course(course_duration_hours)
-    if cap is not None and len(slides_html) > cap:
-        issues.append(
-            {
-                "code": "slide_count_cap",
-                "message": f"HTML deck has {len(slides_html)} slides but cap is {cap}",
-                "slide_count": len(slides_html),
-                "cap": cap,
-            }
-        )
+    fixed = sum(1 for s in slides_html or [] if _html_slide_is_fixed(s))
+    cap_issue = _cap_issue(len(slides_html or []), fixed, cap, "HTML deck", course_duration_hours)
+    if cap_issue:
+        issues.append(cap_issue)
 
     seen: Dict[str, int] = {}
     for idx, slide_html in enumerate(slides_html or []):
@@ -371,7 +426,13 @@ def validate_html_slides(
             else:
                 seen[fp] = idx
 
-    report = {"ok": not issues, "issues": issues, "slide_count": len(slides_html or []), "slide_cap": cap}
+    report = {
+        "ok": not issues,
+        "issues": issues,
+        "slide_count": len(slides_html or []),
+        "fixed_slide_count": fixed,
+        "slide_cap": cap,
+    }
     if reject_on_issues and issues:
         raise PptQualityError(report)
     return report
@@ -405,20 +466,20 @@ def validate_presentation(
     *,
     course_duration_hours: Optional[float] = None,
     reject_on_issues: bool = True,
+    fixed_slide_count: int = 0,
 ) -> Dict[str, Any]:
-    """Validate a finished python-pptx Presentation."""
+    """Validate a finished python-pptx Presentation.
+
+    ``fixed_slide_count``: course-structure slides in the deck (known to the caller
+    from the slide data or HTML) that the per-hour cap does not count.
+    """
     issues: List[Dict[str, Any]] = []
     slides = list(presentation.slides)
     cap = max_slides_for_course(course_duration_hours)
-    if cap is not None and len(slides) > cap:
-        issues.append(
-            {
-                "code": "slide_count_cap",
-                "message": f"PPTX has {len(slides)} slides but cap is {cap}",
-                "slide_count": len(slides),
-                "cap": cap,
-            }
-        )
+    fixed = max(0, min(int(fixed_slide_count or 0), len(slides)))
+    cap_issue = _cap_issue(len(slides), fixed, cap, "PPTX", course_duration_hours)
+    if cap_issue:
+        issues.append(cap_issue)
 
     seen: Dict[str, int] = {}
     for idx, slide in enumerate(slides):
@@ -470,7 +531,13 @@ def validate_presentation(
             else:
                 seen[fp] = idx
 
-    report = {"ok": not issues, "issues": issues, "slide_count": len(slides), "slide_cap": cap}
+    report = {
+        "ok": not issues,
+        "issues": issues,
+        "slide_count": len(slides),
+        "fixed_slide_count": fixed,
+        "slide_cap": cap,
+    }
     if reject_on_issues and issues:
         raise PptQualityError(report)
     return report

@@ -531,8 +531,12 @@ def convert_html_to_pptx(html_content: str, s3_client=None, course_bucket: str =
                         logger.warning(f"   ⚠️ Could not add notes: {e}")
     
     course_hours = resolve_course_duration_hours(book_data)
-    validate_html_slides(slides_html, course_duration_hours=course_hours)
-    validate_presentation(prs, course_duration_hours=course_hours)
+    html_report = validate_html_slides(slides_html, course_duration_hours=course_hours)
+    validate_presentation(
+        prs,
+        course_duration_hours=course_hours,
+        fixed_slide_count=html_report.get("fixed_slide_count", 0),
+    )
 
     output = io.BytesIO()
     prs.save(output)

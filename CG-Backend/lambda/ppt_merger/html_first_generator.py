@@ -4423,6 +4423,15 @@ def generate_complete_course(
     }
 
 
+def _slide_is_fixed(slide) -> bool:
+    """Course-structure slide not counted by the per-hour slide cap (ppt_quality)."""
+    try:
+        from ppt_quality import is_fixed_slide
+    except Exception:  # noqa: BLE001 - the cap is checked again on the PPTX
+        return False
+    return is_fixed_slide(slide)
+
+
 def generate_html_output(slides: List[Dict], style: str = 'professional', image_url_mapping: Dict = None, course_title: str = "Course Presentation") -> str:
     """
     Generate final production-ready HTML from slide structures.
@@ -6223,7 +6232,8 @@ def generate_html_output(slides: List[Dict], style: str = 'professional', image_
         )
         bib_cls = ' bibliography-slide' if bib_slide else ''
         
-        html_parts.append(f'<div class="slide" data-slide="{slide_idx}">')
+        _fixed_attr = ' data-fixed="1"' if _slide_is_fixed(slide) else ''
+        html_parts.append(f'<div class="slide" data-slide="{slide_idx}"{_fixed_attr}>')
         
         # Special layouts for title slides
         if layout == 'intro-cover':

@@ -340,6 +340,7 @@ class DirectDeckBuilder:
         self._cache: Dict[str, Optional[bytes]] = {}
         self.mapa_imagenes = structure.get("image_url_mapping") or {}
         self.numero = 0
+        self.fijas = 0  # diapositivas fijas del curso dibujadas (no cuentan en el tope por hora)
         self.modulo_actual: Optional[int] = None
         self.leccion_actual = ""
 
@@ -418,18 +419,26 @@ class DirectDeckBuilder:
 
     # -- despacho -----------------------------------------------------------
     def construir(self, slides: Iterable[Dict[str, Any]]) -> Presentation:
+        try:
+            from ppt_quality import is_fixed_slide
+        except ImportError:  # pragma: no cover - el paquete Lambda siempre lo incluye
+            is_fixed_slide = None
         for s in slides:
             if not isinstance(s, dict):
                 continue
             layout = str(s.get("layout") or "text-only")
             if s.get("module_number") not in (None, ""):
                 self.modulo_actual = s.get("module_number")
+            antes = len(self.prs.slides)
             try:
                 self._despachar(layout, s)
             except Exception:  # una diapositiva rota no debe tumbar la presentación
                 logger.exception("Diapositiva '%s' (%s) no se pudo dibujar; se usa la genérica",
                                  s.get("title"), layout)
                 self.contenido_generico(s)
+            if is_fixed_slide and is_fixed_slide(s):
+                # Las fijas del curso (portada, temario, prácticas, glosario...) no cuentan en el tope.
+                self.fijas += len(self.prs.slides) - antes
         return self.prs
 
     def _despachar(self, layout: str, s: Dict[str, Any]) -> None:
@@ -664,15 +673,22 @@ class DirectDeckBuilder:
         self._pie(slide)
 
     def practica(self, s: Dict[str, Any]) -> None:
+        demo = str(s.get("activity_kind") or "").lower() == "demo"
         slide = self._nueva()
         titulo = _limpiar(s.get("title"))
+        if demo:  # la etiqueta ya dice DEMOSTRACIÓN: fuera el "6: Demo:" del título
+            titulo = re.sub(r"^\s*(?:\d+(?:\.\d+)*\s*[:.]\s*)?(?:demo|demostraci[oó]n)\s*:\s*", "",
+                            titulo, flags=re.I) or titulo
         ancho_titulo = ANCHO - 2 * MARGEN - 2.8
         pt_titulo = 24 if len(titulo) < 90 else 20 if len(titulo) < 180 else 17
         lineas = _lineas_estimadas(titulo, pt_titulo, ancho_titulo)
         alto_titulo = lineas * pt_titulo * 1.25 / 72 + 0.1
         banda = max(1.55, 0.75 + alto_titulo + 0.25)
         _rect(slide, 0, 0, ANCHO, banda, MARCA["turquesa"])
-        etiqueta = "PRÁCTICA" if self.es else "HANDS-ON"
+        if demo:
+            etiqueta = "DEMOSTRACIÓN" if self.es else "INSTRUCTOR DEMO"
+        else:
+            etiqueta = "PRÁCTICA" if self.es else "HANDS-ON"
         _texto(slide, MARGEN, 0.3, 4, 0.35, etiqueta, pt=13, color=MARCA["blanco"], negrita=True,
                ajustar=False)
         _texto(slide, MARGEN, 0.7, ancho_titulo, alto_titulo, titulo, pt=pt_titulo,
@@ -701,6 +717,11 @@ class DirectDeckBuilder:
                    minutos.group(0) if minutos else duracion, pt=16, color=MARCA["azul"],
                    negrita=True, ancla=MSO_ANCHOR.MIDDLE, ajustar=False)
         y = banda + 0.35
+        if demo and objetivo and (instrucciones or otros):
+            self._cuerpo_demo(slide, y, objetivo, instrucciones + otros)
+            self._pie(slide)
+            _notas(slide, s.get("notes"))
+            return
         if objetivo:
             _texto(slide, MARGEN, y, 6, 0.4, "Objetivo" if self.es else "Objective", pt=16,
                    color=MARCA["turquesa"], negrita=True, ajustar=False)
@@ -709,7 +730,11 @@ class DirectDeckBuilder:
             y += 0.6 + alto_obj
         resto = instrucciones + otros
         if resto:
-            _texto(slide, MARGEN, y, 8, 0.4, "Instrucciones" if self.es else "Instructions",
+            if demo:
+                rotulo = "Qué mostrará el instructor" if self.es else "What the instructor will show"
+            else:
+                rotulo = "Instrucciones" if self.es else "Instructions"
+            _texto(slide, MARGEN, y, 8, 0.4, rotulo,
                    pt=16, color=MARCA["turquesa"], negrita=True, ajustar=False)
             visibles = []
             for i in resto:
@@ -723,6 +748,36 @@ class DirectDeckBuilder:
             _enlazar_cortos(tb, visibles)
         self._pie(slide)
         _notas(slide, s.get("notes"))
+
+    def _cuerpo_demo(self, slide, y: float, objetivo: List[str], resto: List[str]) -> None:
+        """Demostración: objetivos a la izquierda, lo que se muestra a la derecha, guía abajo."""
+        guias = [i for i in resto if _URL_RE.search(i)]
+        muestra = [i for i in resto if i not in guias]
+        fondo = ALTO - PIE - 0.3 - (0.55 if guias else 0)
+        gap = 0.45
+        ancho_izq = (ANCHO - 2 * MARGEN - gap) * 0.56
+        ancho_der = ANCHO - 2 * MARGEN - gap - ancho_izq
+        alto = fondo - y - 0.45
+        columnas = [(MARGEN, ancho_izq, "Objetivo" if self.es else "Objective", objetivo, None),
+                    (MARGEN + ancho_izq + gap, ancho_der,
+                     "Qué mostrará el instructor" if self.es else "What the instructor will show",
+                     muestra, MARCA["tinte_turquesa"])]
+        for x, w, rotulo, items, color in columnas:
+            if not items:
+                continue
+            if color:
+                _rect(slide, x, y - 0.1, w, fondo - y + 0.1, color, MSO_SHAPE.ROUNDED_RECTANGLE)
+                x, w = x + 0.25, w - 0.5
+            _texto(slide, x, y, w, 0.4, rotulo, pt=16, color=MARCA["turquesa"], negrita=True, ajustar=False)
+            limpios = [_limpiar(i) for i in items]
+            pt = _tamano_que_cabe(limpios, w - 0.4, alto - 0.1, (20, 18, 16, 15, 14, 13, 12)) or 12
+            _lista(slide, x, y + 0.45, w, alto, items, pt=pt)
+        if guias:
+            visibles = [f"{'Pasos y prompts: abrir la guía de laboratorio' if self.es else 'Steps and prompts: open the lab guide'}: "
+                        f"{_URL_RE.search(guias[0]).group(0)}"]
+            tb = _lista(slide, MARGEN, fondo + 0.1, ANCHO - 2 * MARGEN, 0.45,
+                        [_acortar_urls(v) for v in visibles], pt=15)
+            _enlazar_cortos(tb, visibles)
 
     def cierre(self, s: Dict[str, Any]) -> None:
         slide = self._nueva(MARCA["noche"])
@@ -1181,7 +1236,8 @@ def build_pptx_from_structure(structure: Dict[str, Any], *, s3_client=None, buck
             validate_presentation = None
         if validate_presentation:
             horas = (structure.get("course_metadata") or {}).get("course_duration_hours")
-            validate_presentation(prs, course_duration_hours=horas, reject_on_issues=reject_on_issues)
+            validate_presentation(prs, course_duration_hours=horas, reject_on_issues=reject_on_issues,
+                                  fixed_slide_count=builder.fijas)
     salida = io.BytesIO()
     prs.save(salida)
     logger.info("PPTX directo: %d diapositivas", len(prs.slides))

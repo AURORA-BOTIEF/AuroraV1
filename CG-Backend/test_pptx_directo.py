@@ -188,6 +188,12 @@ def test_el_control_de_calidad_es_el_mismo():
 
     est = _estructura()
     est["course_metadata"]["course_duration_hours"] = 0.1
+    # Las fijas no cuentan: hacen falta más de 10 diapositivas de contenido.
+    est["slides"][10:10] = [
+        {"layout": "text-only", "title": f"Tema {i}",
+         "content_blocks": [{"type": "bullets", "items": [f"Idea distinta número {i} del tema"]}]}
+        for i in range(12)
+    ]
     try:
         _construir(est)
     except PptQualityError as e:
