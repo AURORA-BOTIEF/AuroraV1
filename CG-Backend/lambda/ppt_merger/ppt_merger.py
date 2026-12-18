@@ -215,8 +215,9 @@ def lambda_handler(event, context):
             if not html_exists:
                 logger.warning(f"🔄 FALLBACK: Generating HTML from structure using modern HTML-First layout")
                 from html_first_generator import generate_html_output
+                from pptx_skills import slide_para_html
                 final_html = generate_html_output(
-                    slides=merged_structure.get('slides', []),
+                    slides=[slide_para_html(s) for s in merged_structure.get('slides', [])],
                     style='professional',
                     image_url_mapping=merged_structure.get('image_url_mapping', {}),
                     course_title=merged_structure.get('course_title', 'Course Presentation')
@@ -282,20 +283,40 @@ def lambda_handler(event, context):
                         logger.error(f"❌ Error loading structure: {str(e)}")
                         raise
             
-            # Load HTML content
-            logger.info(f"📥 Loading HTML content from: {final_html_key}")
-            html_response = s3_client.get_object(Bucket=course_bucket, Key=final_html_key)
-            final_html = html_response['Body'].read().decode('utf-8')
-            
-            # Generate ONE PPT from final HTML
-            logger.info(f"📊 Converting final HTML to PPT...")
-            pptx_bytes = convert_html_to_pptx_new(
-                html_content=final_html,
-                structure=merged_structure,
-                course_bucket=course_bucket,
-                project_folder=project_folder,
-                s3_client=s3_client  # CRITICAL: Pass S3 client for image downloads
-            )
+            # PPT directo desde la estructura (por defecto) o desde el HTML (transición).
+            from pptx_skills import resolver_modo
+            ppt_mode = resolver_modo(event, merged_structure)
+            pptx_bytes = None
+            if ppt_mode == 'direct' and merged_structure:
+                try:
+                    from direct_pptx_builder import build_pptx_from_structure
+                    logger.info("📊 Building PPT directly from structure (ppt_mode=direct)...")
+                    pptx_bytes = build_pptx_from_structure(
+                        merged_structure, s3_client=s3_client, bucket=course_bucket
+                    )
+                except Exception as e:
+                    from ppt_quality import PptQualityError
+                    if isinstance(e, PptQualityError):
+                        raise  # el control de calidad decide igual en las dos rutas
+                    # Transición: si el constructor directo falla, se usa la ruta HTML.
+                    logger.exception(f"⚠️ Direct PPT build failed ({e}); falling back to HTML conversion")
+                    pptx_bytes = None
+                    ppt_mode = 'html'
+            if pptx_bytes is None:
+                # Load HTML content
+                logger.info(f"📥 Loading HTML content from: {final_html_key}")
+                html_response = s3_client.get_object(Bucket=course_bucket, Key=final_html_key)
+                final_html = html_response['Body'].read().decode('utf-8')
+
+                # Generate ONE PPT from final HTML
+                logger.info(f"📊 Converting final HTML to PPT...")
+                pptx_bytes = convert_html_to_pptx_new(
+                    html_content=final_html,
+                    structure=merged_structure,
+                    course_bucket=course_bucket,
+                    project_folder=project_folder,
+                    s3_client=s3_client  # CRITICAL: Pass S3 client for image downloads
+                )
             
             # Save final PPT
             output_s3_key = f"{project_folder}/infographics/{project_folder}.pptx"
@@ -313,6 +334,7 @@ def lambda_handler(event, context):
                 'statusCode': 200,
                 'body': json.dumps({
                     'message': 'PPT generation completed successfully',
+                    'ppt_mode': ppt_mode,
                     'ppt_s3_key': output_s3_key,
                     'html_s3_key': final_html_key,
                     'structure_s3_key': final_structure_key,

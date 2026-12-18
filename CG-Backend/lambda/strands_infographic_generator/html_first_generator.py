@@ -3089,10 +3089,15 @@ class HTMLFirstGenerator:
     5. Result: Zero overflow guaranteed by AI intelligence + real-time validation
     """
     
-    def __init__(self, model, style: str = 'professional'):
+    def __init__(self, model, style: str = 'professional', ppt_mode: Optional[str] = None):
+        from pptx_skills import resolver_modo
+
         self.model = model
         self.style = style
         self.builder = HTMLSlideBuilder(style)
+        # 'direct': el modelo escribe para el PPTX nativo (catálogo de diseños de
+        # pptx_skills); 'html': prompt de plantilla HTML de la transición.
+        self.ppt_mode = resolver_modo({'ppt_mode': ppt_mode})
     
     def _remove_lab_sections(self, content: str) -> str:
         """
@@ -3305,8 +3310,15 @@ class HTMLFirstGenerator:
         return draft_slides
 
     def _finalize_validated_slides(self, draft_slides: List[Dict], web_designer) -> List[Dict]:
+        from pptx_skills import DISENOS_DIRECTOS, a_formato_interno
+
         final_slides = []
         for slide in draft_slides:
+            if isinstance(slide, dict) and slide.get('layout') in DISENOS_DIRECTOS:
+                # Tarjetas, pasos, comparación e idea clave: el constructor PPTX los
+                # dibuja con capacidad fija; a_formato_interno recorta a esa capacidad.
+                final_slides.append(a_formato_interno(slide))
+                continue
             validated_slides = self.validate_and_refine_slide(slide, web_designer)
             for validated_slide in validated_slides:
                 transformed_slide = self._transform_to_system_format(validated_slide)
@@ -3525,6 +3537,16 @@ OUTPUT JSON FORMAT:
 }}
 """
         
+        if self.ppt_mode == 'direct':
+            from pptx_skills import system_prompt_directo
+
+            system_prompt = system_prompt_directo(
+                min_slides=min_content_slides,
+                max_slides=max_content_slides,
+                target_slides=target_content_slides,
+                image_slide_target=image_slide_target,
+            )
+
         web_designer = Agent(
             model=self.model,
             system_prompt=system_prompt,
@@ -3957,7 +3979,8 @@ def generate_complete_course(
     total_lessons: int = None,
     max_processing_time: int = 840,
     course_bucket: Optional[str] = None,
-    project_folder: Optional[str] = None
+    project_folder: Optional[str] = None,
+    ppt_mode: Optional[str] = None,
 ) -> Dict:
     """
     Generate complete course structure with HTML-First architecture.
@@ -4009,7 +4032,7 @@ def generate_complete_course(
     logger.info(f"🗺️  Built image mapping: {len(image_url_mapping)} images")
     
     # Initialize generator
-    generator = HTMLFirstGenerator(model, style)
+    generator = HTMLFirstGenerator(model, style, ppt_mode=ppt_mode)
     all_slides = []
     slide_counter = 1
     lab_guides = load_lab_guides_from_s3(course_bucket, project_folder)
@@ -4720,6 +4743,9 @@ def generate_complete_course(
 
 
 def generate_html_output(slides: List[Dict], style: str = 'professional', image_url_mapping: Dict = None, course_title: str = "Course Presentation") -> str:
+    from pptx_skills import slide_para_html
+
+    slides = [slide_para_html(s) if isinstance(s, dict) else s for s in slides]
     slides, _duplicates = drop_duplicate_slides(slides)
     if _duplicates:
         logger.info(f"🧹 Removed {len(_duplicates)} duplicate slide(s) before rendering: {[d['title'] for d in _duplicates][:5]}")

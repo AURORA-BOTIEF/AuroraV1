@@ -1728,13 +1728,35 @@ def lambda_handler(event, context):
         logger.info(f"🎨 Style: {style}")
         logger.info(f"📦 Batch: lessons {lesson_start} to {lesson_end or 'end'}")
         
-        # Configure AI model
-        if model_provider == 'openai':
-            model = configure_openai_model()
-        elif model_provider in ('google', 'gemini'):
-            model = configure_gemini_model()
-        else:
-            model = configure_bedrock_model()
+        # PPT directo (por defecto) o HTML (transición): body.ppt_mode o PPT_MODE.
+        from pptx_skills import resolver_modo
+
+        ppt_mode = resolver_modo(body)
+        logger.info(f"🧭 PPT mode: {ppt_mode}")
+
+        # Configure AI model. En modo directo las diapositivas las escribe el modelo
+        # OpenAI configurado (gpt-6.2-sol) salvo PPT_DIRECT_MODEL_PROVIDER distinto;
+        # si no se puede configurar, se usa el proveedor pedido.
+        slides_provider = model_provider
+        if ppt_mode == 'direct':
+            slides_provider = (body.get('slides_model_provider')
+                               or os.environ.get('PPT_DIRECT_MODEL_PROVIDER', 'openai')).lower()
+        model = None
+        if slides_provider != model_provider:
+            try:
+                model = configure_openai_model() if slides_provider == 'openai' else (
+                    configure_gemini_model() if slides_provider in ('google', 'gemini') else configure_bedrock_model())
+                logger.info(f"🧭 Direct PPT slides written by provider '{slides_provider}'")
+            except Exception as e:
+                logger.warning(f"⚠️ Could not configure '{slides_provider}' for direct PPT ({e}); using '{model_provider}'")
+                model = None
+        if model is None:
+            if model_provider == 'openai':
+                model = configure_openai_model()
+            elif model_provider in ('google', 'gemini'):
+                model = configure_gemini_model()
+            else:
+                model = configure_bedrock_model()
         
         # Load book data
         logger.info(f"📚 Loading book from S3: {course_bucket}/{book_version_key}")
@@ -1830,8 +1852,10 @@ def lambda_handler(event, context):
                 total_lessons=total_lessons,  # Pass total lessons for completion detection
                 max_processing_time=720,  # 12 minutes (leaves 3-minute safety buffer before 15-min Lambda limit)
                 course_bucket=course_bucket,
-                project_folder=project_folder
+                project_folder=project_folder,
+                ppt_mode=ppt_mode,
             )
+            structure['ppt_mode'] = ppt_mode
             
             # Check if partial (timeout occurred)
             if structure.get('completion_status') == 'partial':
@@ -2040,7 +2064,7 @@ def lambda_handler(event, context):
                 logger.info(f"📸 Sample URLs: {list(image_url_mapping.values())[:3]}")
             
             # Generate slides with HTML-first approach
-            generator = HTMLFirstGenerator(model, style)
+            generator = HTMLFirstGenerator(model, style, ppt_mode=ppt_mode)
             all_slides = []
             
             # Add introduction slides for first batch

@@ -105,6 +105,23 @@ def lambda_handler(event, context):
                 raise
         
         # Full generation mode
+        # PPT directo desde la estructura (por defecto); la ruta HTML queda como
+        # respaldo de la transición (?ppt_mode=html o PPT_MODE=html).
+        try:
+            pptx_bytes = _try_direct_export(s3_client, course_bucket, project_folder, query_params)
+        except PptQualityError as qe:
+            logger.error("PPT quality gate failed (direct): %s", qe)
+            return {
+                'statusCode': 422,
+                'headers': cors_headers(),
+                'body': json.dumps({
+                    'error': 'PPT quality validation failed',
+                    'quality_report': qe.report,
+                }),
+            }
+        if pptx_bytes is not None:
+            return _upload_and_presign(s3_client, course_bucket, ppt_key, filename, pptx_bytes, 'direct')
+
         html_key = f"{project_folder}/infographics/infographic_final.html"
         logger.info(f"Downloading HTML from {html_key}")
         
@@ -184,6 +201,69 @@ def lambda_handler(event, context):
             'headers': cors_headers(),
             'body': json.dumps({'error': str(e)})
         }
+def _try_direct_export(s3_client, course_bucket, project_folder, query_params):
+    """PPTX directo desde infographic_structure.json; None = usar la ruta HTML.
+
+    Un PptQualityError se propaga: el control de calidad decide igual en las dos rutas.
+    """
+    from pptx_skills import resolver_modo
+
+    structure_key = f"{project_folder}/infographics/infographic_structure.json"
+    try:
+        obj = s3_client.get_object(Bucket=course_bucket, Key=structure_key)
+        structure = json.loads(obj['Body'].read().decode('utf-8'))
+    except Exception as e:
+        logger.warning(f"Direct export: structure not available ({e}); using HTML path")
+        return None
+    if resolver_modo(query_params, structure) != 'direct':
+        return None
+    try:
+        from direct_pptx_builder import build_pptx_from_structure
+
+        book_data = _load_supplementary_data(s3_client, course_bucket, project_folder) or {}
+        horas = (book_data.get('course_metadata') or {}).get('course_duration_hours') or (
+            book_data.get('metadata') or {}).get('course_duration_hours')
+        if horas:
+            structure.setdefault('course_metadata', {})['course_duration_hours'] = horas
+        logger.info("Building PPT directly from structure (ppt_mode=direct)")
+        return build_pptx_from_structure(structure, s3_client=s3_client, bucket=course_bucket)
+    except PptQualityError:
+        raise
+    except Exception as e:
+        logger.exception(f"Direct PPT build failed ({e}); falling back to HTML conversion")
+        return None
+
+
+def _upload_and_presign(s3_client, course_bucket, ppt_key, filename, pptx_bytes, ppt_mode):
+    s3_client.put_object(
+        Bucket=course_bucket,
+        Key=ppt_key,
+        Body=pptx_bytes,
+        ContentType='application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        ContentDisposition=f'attachment; filename="{filename}"',
+        CacheControl='no-cache'
+    )
+    presigned_url = s3_client.generate_presigned_url(
+        'get_object',
+        Params={
+            'Bucket': course_bucket,
+            'Key': ppt_key,
+            'ResponseContentDisposition': f'attachment; filename="{filename}"'
+        },
+        ExpiresIn=3600
+    )
+    return {
+        'statusCode': 200,
+        'headers': cors_headers(),
+        'body': json.dumps({
+            'download_url': presigned_url,
+            'filename': filename,
+            'size_bytes': len(pptx_bytes),
+            'ppt_mode': ppt_mode,
+        })
+    }
+
+
 def _load_supplementary_data(s3_client, course_bucket, project_folder):
     """Load outline YAML and book JSON so the PPT converter can enrich
     module-title and lesson-title slides that were generated with older HTML."""

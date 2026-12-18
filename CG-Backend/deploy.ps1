@@ -94,6 +94,9 @@ foreach ($destino in @(
 }
 Copy-Item (Join-Path $Root "lambda\strands_lab_writer\measurable_evidence.py") (Join-Path $Root "lambda\content_validator\measurable_evidence.py") -Force
 Copy-Item (Join-Path $Root "lambda\strands_lab_planner\referent_check.py") (Join-Path $Root "lambda\strands_lab_writer\referent_check.py") -Force
+# pptx_skills.py (modo PPT directo / HTML) es canonico en strands_infographic_generator;
+# ppt_merger y export_ppt lo usan para decidir el modo y la vista previa HTML.
+Copy-Item (Join-Path $Root "lambda\strands_infographic_generator\pptx_skills.py") (Join-Path $Root "lambda\ppt_merger\pptx_skills.py") -Force
 foreach ($destino in @(
     "lambda\content_validator",
     "lambda\strands_lab_writer",

@@ -346,7 +346,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: StrandsPptMerger
-      Description: Merge batch structures, generate final HTML, and create ONE PPT from complete HTML
+      Description: Merge batch structures and build ONE PPT (direct from structure, or from HTML)
       Runtime: python3.12
       Handler: ppt_merger.lambda_handler
       CodeUri: ./lambda/ppt_merger/
@@ -360,6 +360,7 @@ Resources:
       Environment:
         Variables:
           PYTHONPATH: /opt/python
+          PPT_MODE: direct
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -394,6 +395,10 @@ Resources:
         Variables:
           PYTHONPATH: /opt/python
           BEDROCK_MODEL: us.anthropic.claude-sonnet-4-6
+          # PPT directo (por defecto) o html (transicion). Ver pptx_skills.py.
+          PPT_MODE: direct
+          # Quien escribe las diapositivas en modo directo (OPENAI_MODEL = gpt-6.2-sol).
+          PPT_DIRECT_MODEL_PROVIDER: openai
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -859,6 +864,7 @@ Resources:
         Variables:
           COURSE_BUCKET: crewai-course-artifacts
           PYTHONPATH: /opt/python
+          PPT_MODE: direct
       Policies:
       - Version: '2012-10-17'
         Statement:
