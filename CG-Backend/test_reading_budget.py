@@ -84,9 +84,11 @@ def test_el_entorno_cambia_el_presupuesto():
     modulo = _lectura()
     anterior = os.environ.get("LAB_READING_WORDS_PER_MINUTE")
     os.environ["LAB_READING_WORDS_PER_MINUTE"] = "10"
+    os.environ["LAB_READING_MIN_WORDS"] = "0"
     try:
         assert modulo.presupuesto_de_lectura(12)["palabras_max"] == 120
     finally:
+        os.environ.pop("LAB_READING_MIN_WORDS", None)
         if anterior is None:
             os.environ.pop("LAB_READING_WORDS_PER_MINUTE", None)
         else:
@@ -425,3 +427,21 @@ if __name__ == "__main__":
             print(f"ok     {nombre}")
     print(f"\n{len(pruebas) - len(fallos)}/{len(pruebas)} pruebas correctas")
     sys.exit(1 if fallos else 0)
+
+
+def test_seis_minutos_tienen_piso_para_las_secciones():
+    _, presupuesto = _presupuesto(6)
+    assert presupuesto["palabras_max"] == 500 and presupuesto["piso_aplicado"]
+
+
+def test_el_recorte_no_deja_una_cerca_abierta():
+    modulo = _lectura()
+    prosa = " ".join(["palabra"] * 60)
+    guia = (
+        "# Lab\n\n## Paso 1\n\n" + prosa + "\n\n```text\nActúa como asistente.\n\nObjetivo:\n\n"
+        "Resume la reunión.\n```\n\n" + prosa + "\n\n" + prosa + "\n\n" + prosa + "\n"
+    )
+    recortada = modulo._recortar_prosa(guia, 80)
+    assert recortada.count("```") % 2 == 0
+    assert "Resume la reunión." in recortada
+

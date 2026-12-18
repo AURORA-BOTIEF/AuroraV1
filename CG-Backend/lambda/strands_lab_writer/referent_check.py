@@ -3851,13 +3851,15 @@ def _presente_en_prosa(texto: str, nombre: str) -> bool:
 
 
 def degradar_a2e_residual(informe: dict) -> int:
-    """After the last repair, a leftover high A2e on a name or place is a medium warning.
+    """Opt-in: after the last repair, a leftover high A2e on a name or place becomes medium.
 
-    Only an omitted or swapped name, organization, place or product is lowered.
-    A prohibition or a missing deliverable keeps its confidence. ``A2E_DEGRADE=0`` leaves
-    the report alone. Returns the number of findings lowered.
+    Off by default (Dec 2026): a lab that still has a high finding after the last
+    repair is held back for review instead of shipping with the finding downgraded.
+    ``A2E_DEGRADE=1`` restores the downgrade. Only an omitted or swapped name,
+    organization, place or product is lowered; a prohibition or a missing
+    deliverable keeps its confidence. Returns the number of findings lowered.
     """
-    if os.environ.get("A2E_DEGRADE", "1") == "0":
+    if os.environ.get("A2E_DEGRADE", "0") != "1":
         return 0
     bajados = 0
     for hallazgo in (informe or {}).get("violaciones") or []:

@@ -4479,15 +4479,17 @@ def test_a2e_degradar_lo_no_reparado_a_media_y_respetar_el_flag():
             ]
         }
 
-    uno = informe()
-    assert degradar_a2e_residual(uno) == 2
-    assert [v["confianza"] for v in uno["violaciones"]] == ["media", "media", "alta", "alta", "alta"]
-    assert uno["violaciones"][0].get("degradado") is True
-    os.environ["A2E_DEGRADE"] = "0"
+    # Off by default: a lab with a leftover high finding is held back for review.
+    os.environ.pop("A2E_DEGRADE", None)
+    dos = informe()
+    assert degradar_a2e_residual(dos) == 0
+    assert all(v["confianza"] == "alta" for v in dos["violaciones"])
+    os.environ["A2E_DEGRADE"] = "1"
     try:
-        dos = informe()
-        assert degradar_a2e_residual(dos) == 0
-        assert all(v["confianza"] == "alta" for v in dos["violaciones"])
+        uno = informe()
+        assert degradar_a2e_residual(uno) == 2
+        assert [v["confianza"] for v in uno["violaciones"]] == ["media", "media", "alta", "alta", "alta"]
+        assert uno["violaciones"][0].get("degradado") is True
     finally:
         os.environ.pop("A2E_DEGRADE", None)
 

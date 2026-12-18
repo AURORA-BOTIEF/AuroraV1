@@ -842,6 +842,48 @@ Contenido pendiente de regeneración. / Content pending regeneration.
 """
 
 
+def _retener_labs_en_revision() -> bool:
+    """``HOLD_LABS_NEEDING_REVIEW=0`` ships labs with high findings (the pre-Dec-2026 behavior)."""
+    return os.getenv("HOLD_LABS_NEEDING_REVIEW", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def markdown_de_laboratorio_retenido(lab_id: str, titulo: str, hallazgos: list) -> str:
+    """Published in place of a lab that kept high findings after its last attempt.
+
+    The draft is saved apart (``labguide/review/``) for a reviewer; this text keeps
+    the pending marker so the lab is regenerated like any other placeholder.
+    """
+    lineas = []
+    for h in (hallazgos or [])[:6]:
+        if isinstance(h, dict):
+            lineas.append(
+                f"- {h.get('verificacion') or '?'}: {str(h.get('valor') or h.get('tipo') or '')[:160]}"
+            )
+    detalle = "\n".join(lineas) or "- (sin detalle / no detail)"
+    base = markdown_de_laboratorio_pendiente(
+        lab_id,
+        titulo,
+        "retenido para revisión: hallazgos graves sin reparar tras el último intento / "
+        "held for review: serious findings left after the last attempt",
+    )
+    return base.replace(
+        "## Descripción general / Overview",
+        "## Hallazgos que lo retienen / Findings that hold it back\n\n" + detalle
+        + "\n\n## Descripción general / Overview",
+        1,
+    )
+
+
+def guardar_borrador_en_revision(bucket: str, project_folder: str, lab_id: str, texto: str) -> str:
+    """Keep the held draft for a reviewer. Returns the key, or "" if the write failed."""
+    key = f"{project_folder}/labguide/review/{lab_id}.md"
+    resultado = put_object_con_reintento(
+        Bucket=bucket, Key=key, Body=(texto or "").encode("utf-8"),
+        ContentType="text/markdown; charset=utf-8",
+    )
+    return "" if isinstance(resultado, Exception) else key
+
+
 def put_object_con_reintento(intentos: int = 3, **kwargs):
     """Retry an S3 put. Return the error instead of raising after the last try."""
     ultimo = None
@@ -3595,6 +3637,24 @@ def lambda_handler(event, context):
         
         # Step 3: Save each lab guide to S3
         lab_guide_keys = []
+        held_labs: List[dict] = []
+        if _retener_labs_en_revision():
+            for lab_plan in lab_plans:
+                lab_id = lab_plan['lab_id']
+                if lab_id not in labs_needing_review or lab_id not in labs_markdown:
+                    continue
+                borrador = guardar_borrador_en_revision(
+                    course_bucket, project_folder, lab_id, labs_markdown[lab_id]
+                )
+                labs_markdown[lab_id] = markdown_de_laboratorio_retenido(
+                    lab_id, lab_plan.get("lab_title") or lab_id, labs_needing_review[lab_id]
+                )
+                held_labs.append({"lab_id": lab_id, "draft_key": borrador})
+                placeholders.append({
+                    "lab_id": lab_id,
+                    "reason": "held for review: high-confidence findings after the last attempt",
+                })
+                print(f"  🛑 Lab {lab_id} retenido para revisión (borrador: {borrador or 'no guardado'})")
         tokens_rellenos = 0
         tokens_neutralizados = []
         print(f"\n💾 Saving {len(labs_markdown)} lab guides to S3...")
@@ -3734,7 +3794,8 @@ def lambda_handler(event, context):
             print(
                 f"🚫 LAB WRITING NEEDS REVIEW: {len(revisiones)}/{len(lab_plans)} "
                 f"lab(s) keep high-confidence findings after the final retry. "
-                f"The course is still delivered. {quality_summary}"
+                f"{'They are held back for review; ' if held_labs else ''}"
+                f"the rest of the course is delivered. {quality_summary}"
             )
         else:
             print(f"✅ LAB WRITING COMPLETED")
@@ -3758,6 +3819,7 @@ def lambda_handler(event, context):
             'labs_needing_review': revisiones,
             'quality_warnings': avisos,
             'placeholders': placeholders,
+            'held_labs': held_labs,
             'failed_lab_ids': failed_lab_ids,
             'models_used': models_used,
             'template_token_counts': cuentas_tokens,

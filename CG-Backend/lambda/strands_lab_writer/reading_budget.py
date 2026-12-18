@@ -21,7 +21,13 @@ The fictitious-data annex is not part of that prose. It is sample rows the
 student pastes, so it has its own cap (``LAB_ANNEX_MAX_WORDS``, default 500:
 about two and a half minutes of reading, enough for the rows the steps use).
 
-Both numbers are read from the environment on each call so a deploy can tune
+Short labs get a floor (``LAB_READING_MIN_WORDS``, default 500). A 6-minute
+lab at 60 words a minute was allowed 360 words, less than the mandatory sections
+(description, objectives, prerequisites, environment, steps, validation,
+troubleshooting, cleanup, resources) need; the writer met it by emptying
+sections. ``LAB_READING_MIN_WORDS=0`` removes the floor.
+
+The numbers are read from the environment on each call so a deploy can tune
 them without a code change. ``READING_BUDGET_RETRY=0`` records the finding and
 does not ask the model again. The last attempt never fails the lab: the
 finding is medium confidence and the quality gate only blocks on high.
@@ -38,6 +44,7 @@ _APAGADO = ("0", "false", "no", "off")
 _VELOCIDAD_LECTURA = 200
 _PRESUPUESTO_POR_MINUTO = 60
 _TOPE_ANEXO = 500
+_PISO_PALABRAS = 500
 _ANEXO_RE = re.compile(
     r"^##\s+(?:Anexo \(datos ficticios\)|Annex \(fictitious data\))\s*$",
     re.MULTILINE,
@@ -63,6 +70,11 @@ def velocidad_de_lectura() -> int:
 def palabras_por_minuto_presupuesto() -> int:
     """Student-facing words allowed per declared minute. Default leaves most of the slot for doing."""
     return _entero("LAB_READING_WORDS_PER_MINUTE", _PRESUPUESTO_POR_MINUTO)
+
+
+def piso_de_palabras() -> int:
+    """Minimum body budget for any lab with a declared duration (0 = no floor)."""
+    return _entero("LAB_READING_MIN_WORDS", _PISO_PALABRAS, minimo=0)
 
 
 def tope_de_anexo() -> int:
@@ -112,12 +124,14 @@ def presupuesto_de_lectura(minutos) -> dict:
         return {}
     velocidad = velocidad_de_lectura()
     por_minuto = palabras_por_minuto_presupuesto()
-    palabras_max = declarada * por_minuto
+    por_duracion = declarada * por_minuto
+    palabras_max = max(por_duracion, piso_de_palabras())
     return {
         "declarada": declarada,
         "palabras_por_minuto": por_minuto,
         "velocidad_lectura": velocidad,
         "palabras_max": palabras_max,
+        "piso_aplicado": palabras_max > por_duracion,
         "minutos_lectura": math.ceil(palabras_max / velocidad) if velocidad else 0,
         "fraccion": round(por_minuto / velocidad, 2) if velocidad else 0,
         "anexo_max": tope_de_anexo(),
@@ -285,8 +299,31 @@ def _indices_de_cierre_protegidos(partes: list) -> set:
     return protegidos
 
 
+def _parrafos_con_cercas_enteras(cuerpo: str) -> list:
+    """Blank-line paragraphs, but a fenced block (even with blank lines inside) is one part.
+
+    Splitting inside a fence let the trim delete the closing ``` and keep the opening
+    one, which left the rest of the guide inside an unclosed code block.
+    """
+    partes: list = []
+    actual: list = []
+    en_cerca = False
+    for linea in (cuerpo or "").split("\n"):
+        if _linea_de_valla(linea):
+            en_cerca = not en_cerca
+        if not en_cerca and not linea.strip() and not _linea_de_valla(linea):
+            if actual:
+                partes.append("\n".join(actual))
+                actual = []
+            continue
+        actual.append(linea)
+    if actual:
+        partes.append("\n".join(actual))
+    return partes
+
+
 def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
-    partes = re.split(r"\n\s*\n", cuerpo or "")
+    partes = _parrafos_con_cercas_enteras(cuerpo)
     def cuenta(items: list[str]) -> int:
         return contar_palabras("\n\n".join(items))
 
