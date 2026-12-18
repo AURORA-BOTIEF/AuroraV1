@@ -256,7 +256,7 @@ def test_la_canary_en_seco_no_llama_a_aws():
     assert cuerpo["course_language"] == "es"
     assert cuerpo["user_email"] == "juan.ossa@netec.com"
     assert cuerpo["outline_s3_key"] == "canary-test/outline/canary.yaml"
-    assert cuerpo["image_model"] == "gpt-image-2"
+    assert cuerpo["image_model"] == "gpt-image-2.6-sunburst"
     assert canary_course.entrada_canary("canary-test", "juan.ossa@netec.com", image_model="none")["image_model"] == "none"
     assert "lab_requirements" in cuerpo
     assert canary_course.main(["--project", "canary-test", "--email", "juan.ossa@netec.com"]) == 0

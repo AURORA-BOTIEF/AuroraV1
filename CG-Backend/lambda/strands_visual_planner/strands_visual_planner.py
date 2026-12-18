@@ -58,7 +58,44 @@ secrets_client = boto3.client('secretsmanager', region_name='us-east-1')
 
 # Model Configuration
 DEFAULT_BEDROCK_MODEL = os.getenv("BEDROCK_MODEL", "us.anthropic.claude-sonnet-4-6")
-DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-terra")
+DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.2-sol")
+
+# Imágenes para proyectar en clase: pocas palabras y elementos grandes. El texto
+# largo dentro de la imagen no se lee desde el fondo del aula y el modelo de imagen
+# lo deforma; el título y la explicación ya están en la diapositiva.
+IMAGE_MAX_LABELS = int(os.getenv("IMAGE_MAX_LABELS", "6"))
+IMAGE_MAX_WORDS_PER_LABEL = int(os.getenv("IMAGE_MAX_WORDS_PER_LABEL", "3"))
+
+
+def reglas_de_imagen_para_aula(lang: str) -> str:
+    """Reglas de texto y tamaño que el planificador visual impone a cada imagen."""
+    if lang == "es":
+        return (
+            "4. **IMÁGENES PARA PROYECTAR EN CLASE (OBLIGATORIO)**:\n"
+            f"   - Como máximo {IMAGE_MAX_LABELS} rótulos en toda la imagen, de {IMAGE_MAX_WORDS_PER_LABEL} palabras o menos cada uno.\n"
+            "   - SIN título dentro de la imagen (la diapositiva ya lo tiene), sin frases, párrafos, viñetas, tablas, código ni capturas con texto.\n"
+            "   - Pocos elementos (3 a 6) y GRANDES: iconos, formas y flechas que ocupen el encuadre, con mucho espacio libre.\n"
+            "   - Rótulos grandes y en negrita, legibles desde el fondo del aula; nada de letra pequeña ni notas al pie.\n"
+            "   - Composición horizontal 16:9, fondo limpio y claro, alto contraste.\n"
+            "   - Si el concepto necesita más texto, simplifícalo: la explicación va en la diapositiva, no en la imagen.\n"
+        )
+    return (
+        "4. **IMAGES FOR CLASSROOM PROJECTION (MANDATORY)**:\n"
+        f"   - At most {IMAGE_MAX_LABELS} labels in the whole image, {IMAGE_MAX_WORDS_PER_LABEL} words or fewer each.\n"
+        "   - NO title inside the image (the slide already has one), no sentences, paragraphs, bullet lists, tables, code or text-heavy screenshots.\n"
+        "   - Few (3 to 6) LARGE elements: icons, shapes and arrows that fill the frame, with generous white space.\n"
+        "   - Large bold labels readable from the back of the room; no small print or footnotes.\n"
+        "   - Landscape 16:9 composition, clean light background, high contrast.\n"
+        "   - If the concept needs more text, simplify it: the explanation belongs on the slide, not in the image.\n"
+    )
+
+
+def _es_modelo_de_razonamiento(model_id: str) -> bool:
+    """Modelos que piden ``max_completion_tokens`` y no aceptan ``temperature``:
+    o1/o3 y la familia GPT de la 5 en adelante (gpt-5.6-terra, gpt-6.2-sol...)."""
+    m = (model_id or "").lower()
+    return m.startswith(("o1-", "o3-")) or bool(re.match(r"gpt-(?:[5-9]|\d{2,})", m))
+
 
 BEDROCK_APP_MAX_ATTEMPTS = max(1, int(os.getenv("BEDROCK_APP_MAX_ATTEMPTS", "5")))
 
@@ -281,7 +318,7 @@ def call_openai(prompt: str, api_key: str, model: str = DEFAULT_OPENAI_MODEL) ->
         client = openai.OpenAI(api_key=api_key)
         
         # GPT-5.6-terra and reasoning models use max_completion_tokens
-        if model.startswith("o1-") or model.startswith("o3-") or "gpt-5" in model:
+        if _es_modelo_de_razonamiento(model):
             response = client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": prompt}],
@@ -365,6 +402,7 @@ Recibirás una lista de descripciones visuales extraídas de lecciones técnicas
    - Legibilidad: alto contraste, jerarquía visual clara, tamaño de texto legible al proyectar; sin marcas de agua ni texto ilegible
    - Verificación: "Comprueba que todo el texto visible esté en español: [lista de términos críticos]"
 
+{reglas_de_imagen_para_aula("es")}
 INPUT VISUALS:
 {visuals_json}
 
@@ -390,6 +428,7 @@ CRÍTICO: El campo "id" DEBE copiarse EXACTAMENTE del input. NO lo modifiques.
 3. ✓ ¿Todo texto dentro de la imagen está en español (salvo nombres de API/producto si aplica)?
 4. ✓ ¿Ortografía y términos técnicos correctos?
 5. ✓ ¿Colores y tipografía especificados?
+6. ✓ ¿Máximo {IMAGE_MAX_LABELS} rótulos cortos, sin título ni frases, y elementos grandes?
 
 Si hay texto para la imagen que no esté en español sin justificación técnica, corrígelo antes de responder."""
 
@@ -419,6 +458,7 @@ You will receive a list of visual descriptions extracted from technical course l
    - **Legibility**: High contrast, clear visual hierarchy, text size readable when projected; no watermarks or garbled text
    - **Verification**: "Ensure all text is spelled correctly: [list critical English terms]"
 
+{reglas_de_imagen_para_aula("en")}
 INPUT VISUALS:
 {visuals_json}
 
@@ -445,6 +485,7 @@ CRITICAL: The "id" field MUST be copied EXACTLY from the input (e.g., "02-01-000
 4. ✓ Are technical terms spelled correctly?
 5. ✓ Did you include specific color codes?
 6. ✓ Did you specify text placement and typography?
+7. ✓ At most {IMAGE_MAX_LABELS} short labels, no title or sentences, and large elements?
 
 If ANY text in enhanced_prompt is not in English, FIX IT before responding."""
 

@@ -79,7 +79,7 @@ function RegenerateLab({ projectFolder, outlineKey, currentLabId, currentLabTitl
                 project_folder: projectFolder,
                 content_type: 'labs',  // Labs only, not theory
                 model_provider: 'bedrock',  // Force Bedrock for lab reliability
-                image_model: 'models/gemini-2.5-flash-image',
+                image_model: 'models/gemini-nano-banana-3',
                 lab_ids_to_regenerate: [currentLabId],  // NEW: Specific lab ID, not module
                 user_email: userEmail
             };

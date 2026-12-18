@@ -87,7 +87,7 @@ function RegenerateLesson({
                 project_folder: projectFolder,
                 content_type: 'theory',  // Theory only, not labs
                 model_provider: 'bedrock',
-                image_model: 'models/gemini-2.5-flash-image',
+                image_model: 'models/gemini-nano-banana-3',
                 module_number: moduleNumber,  // Only the module containing this lesson (backend expects module_number, not modules_to_generate)
                 lesson_to_generate: currentLessonId,  // Specific lesson ID (e.g., "01-02")
                 user_email: userEmail

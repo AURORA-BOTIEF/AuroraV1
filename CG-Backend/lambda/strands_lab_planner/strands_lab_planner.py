@@ -56,7 +56,14 @@ secrets_client = boto3.client('secretsmanager', region_name='us-east-1')
 
 # Model Configuration
 DEFAULT_BEDROCK_MODEL = os.getenv("BEDROCK_MODEL", "us.anthropic.claude-sonnet-4-6")
-DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.6-terra")
+DEFAULT_OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.2-sol")
+
+def _es_modelo_de_razonamiento(model_id: str) -> bool:
+    """Modelos que piden ``max_completion_tokens`` y no aceptan ``temperature``:
+    o1/o3 y la familia GPT de la 5 en adelante (gpt-5.6-terra, gpt-6.2-sol...)."""
+    m = (model_id or "").lower()
+    return m.startswith(("o1-", "o3-")) or bool(re.match(r"gpt-(?:[5-9]|\d{2,})", m))
+
 
 
 def get_secret(secret_name: str) -> dict:
@@ -724,7 +731,7 @@ def call_openai_agent(prompt: str, api_key: str, model_id: str = DEFAULT_OPENAI_
         client = openai.OpenAI(api_key=api_key)
         
         # GPT-5.6-terra and reasoning models use max_completion_tokens
-        if model_id.startswith("o1-") or model_id.startswith("o3-") or "gpt-5" in model_id:
+        if _es_modelo_de_razonamiento(model_id):
             response = client.chat.completions.create(
                 model=model_id,
                 messages=[

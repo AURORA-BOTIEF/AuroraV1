@@ -9,7 +9,7 @@ outline to S3 and starts the state machine; that is a paid run. Do not use
 The start payload mirrors a real QA course from the testing environment:
 `content_source=s3`, `outline_s3_key`, `lab_requirements` (empty string),
 and the other root fields a real start sends. `--image-model` defaults to
-`gpt-image-2`; pass `none` to skip images.
+`gpt-image-2.6-sunburst`; pass `none` to skip images.
 
 After the execution finishes, check the prefix with
 `scripts/check_execution_artifacts.py`. Its exit codes are 0 complete,
@@ -39,7 +39,7 @@ for _ruta in (_SCRIPTS, _BACKEND, _BACKEND / "lambda"):
         sys.path.insert(0, _texto)
 
 # Same model the course form offers as OpenAI GPT Image 2. "none" skips images.
-IMAGE_MODEL_POR_DEFECTO = "gpt-image-2"
+IMAGE_MODEL_POR_DEFECTO = "gpt-image-2.6-sunburst"
 
 # Root fields a real start always sends. Empty string or null is fine.
 # Tasks that used to read the optional ones with `.$` now receive the whole
@@ -190,7 +190,7 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--image-model",
         default=IMAGE_MODEL_POR_DEFECTO,
-        help="Image model for the start payload. Default gpt-image-2. Pass none to skip images.",
+        help="Image model for the start payload. Default gpt-image-2.6-sunburst. Pass none to skip images.",
     )
     args = parser.parse_args(argv)
     proyecto = args.project or f"canary-{time.strftime('%Y%m%d-%H%M%S')}"

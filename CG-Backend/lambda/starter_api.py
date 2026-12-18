@@ -17,7 +17,7 @@ from datetime import datetime
 from botocore.exceptions import ClientError
 
 
-DEFAULT_IMAGE_MODEL = 'models/gemini-2.5-flash-image'
+DEFAULT_IMAGE_MODEL = 'models/gemini-nano-banana-3'
 
 
 def decode_jwt_payload_unverified(token: str) -> dict | None:
@@ -1253,7 +1253,7 @@ def lambda_handler(event, context):
                 "lab_requirements": body.get('lab_requirements') or "",
                 "lesson_requirements": body.get('lesson_requirements') or "",
                 "course_language": body.get('course_language', 'es'),
-                "image_model": body.get('image_model') or 'models/gemini-2.5-flash-image',
+                "image_model": body.get('image_model') or DEFAULT_IMAGE_MODEL,
             }
             nombre_ejecucion = f"update-{project_folder}-{int(datetime.now().timestamp())}"
             sfnc = boto3.client('stepfunctions')

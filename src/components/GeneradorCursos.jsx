@@ -18,7 +18,7 @@ function GeneradorCursos() {
     const [moduleInput, setModuleInput] = useState('1');
     const [generateFullCourse, setGenerateFullCourse] = useState(true); // Always full course
     const [modelProvider, setModelProvider] = useState('bedrock');
-    const [imageModel, setImageModel] = useState('models/gemini-2.5-flash-image'); // Default to cost-optimized
+    const [imageModel, setImageModel] = useState('models/gemini-nano-banana-3'); // Default Gemini image model
     const contentType = 'both'; // Always theory + labs
     const [labRequirements, setLabRequirements] = useState('');
     const [courseDurationHours, setCourseDurationHours] = useState(''); // Optional duration override (e.g. 1.5, 8, 40)
@@ -584,7 +584,7 @@ function GeneradorCursos() {
                                     className="form-select"
                                 >
                                     <option value="bedrock">AWS Bedrock (Claude 4.6 Sonnet)</option>
-                                    <option value="openai">OpenAI (GPT 5.6 Terra)</option>
+                                    <option value="openai">OpenAI (GPT 6.2 Sol)</option>
                                     <option value="google">Google Gemini (Gemini 3.5 Flash)</option>
                                 </select>
                                 <small className="form-hint">
@@ -620,12 +620,12 @@ function GeneradorCursos() {
                                     disabled={isProcessing}
                                     className="form-select"
                                 >
-                                    <option value="models/gemini-2.5-flash-image">Gemini 2.5 Flash Image (Rápido, Menor Costo)</option>
+                                    <option value="models/gemini-nano-banana-3">Gemini Nano Banana 3</option>
                                     <option value="models/gemini-3-pro-image-preview">Gemini 3 Pro Image (Alta Calidad, Más Lento)</option>
-                                    <option value="gpt-image-2">OpenAI GPT Image 2 (Alta Calidad)</option>
+                                    <option value="gpt-image-2.6-sunburst">OpenAI GPT Image 2.6 Sunburst</option>
                                 </select>
                                 <small className="form-hint">
-                                    Gemini 2.5: ~7s/imagen, menor costo | Gemini 3: ~25s/imagen (máx 4 por lote) | GPT Image 2: Alta Calidad (~13s entre imágenes en generación). Gemini comparte cupo con Google; GPT Image comparte cupo con OpenAI.
+                                    Gemini Nano Banana 3: modelo Gemini por defecto | Gemini 3 Pro: ~25s/imagen (máx 4 por lote) | GPT Image 2.6 Sunburst: ~13s entre imágenes en generación. Gemini comparte cupo con Google; GPT Image comparte cupo con OpenAI.
                                 </small>
                             </div>
                         </div>

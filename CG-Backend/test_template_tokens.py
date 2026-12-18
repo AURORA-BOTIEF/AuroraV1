@@ -625,7 +625,7 @@ def test_la_canary_acepta_image_model_desde_otro_directorio():
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
     assert os.path.dirname(ruta) in sys.path
-    assert modulo.entrada_canary("p", "a@b.c")["image_model"] == "gpt-image-2"
+    assert modulo.entrada_canary("p", "a@b.c")["image_model"] == "gpt-image-2.6-sunburst"
     assert modulo.main(["--project", "p", "--image-model", "gpt-image-2"]) == 0
 
 

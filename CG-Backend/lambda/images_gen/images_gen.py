@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """
 Images Generation Lambda - Standard Python Lambda (NO DOCKER!)
-Generates images from visual prompts using Google Gemini API or OpenAI Images (gpt-image-2).
+Generates images from visual prompts using Google Gemini API or OpenAI Images (gpt-image-2.6-sunburst).
 
 Supports:
 - Gemini 2.5 Flash Image / Gemini 3 Pro Image (Google Generative AI)
-- OpenAI GPT Image 2 (gpt-image-2) via Images API
+- OpenAI GPT Image 2.6 Sunburst (gpt-image-2.6-sunburst) via Images API
 
 GEMINI IMPROVEMENTS (for >80% success rate):
 1. Prompt Optimization: Automatically enhances prompts with style guidance
@@ -58,7 +58,7 @@ except ImportError:
 GEMINI_MODEL = 'models/gemini-3-pro-image-preview'
 
 # Default image generation model
-DEFAULT_IMAGE_MODEL = 'models/gemini-2.5-flash-image'
+DEFAULT_IMAGE_MODEL = os.getenv('DEFAULT_IMAGE_MODEL', 'models/gemini-nano-banana-3')
 
 # Backend hard cap to avoid expensive runs
 BACKEND_MAX = int(os.getenv('IMAGES_BACKEND_MAX', '50'))
@@ -73,7 +73,7 @@ GEMINI25_MAX_BATCH = int(os.getenv('GEMINI25_MAX_BATCH', '15'))  # ~105s + overh
 GPT_IMAGE_MAX_BATCH = int(os.getenv('GPT_IMAGE_MAX_BATCH', '4'))
 OPENAI_IMAGE_RATE_DELAY = float(os.getenv('OPENAI_IMAGE_RATE_DELAY', '13'))
 OPENAI_IMAGES_GENERATIONS_URL = 'https://api.openai.com/v1/images/generations'
-DEFAULT_OPENAI_IMAGE_MODEL = 'gpt-image-2'
+DEFAULT_OPENAI_IMAGE_MODEL = os.getenv('OPENAI_IMAGE_MODEL', 'gpt-image-2.6-sunburst')
 
 # Default max images if not specified
 DEFAULT_MAX_IMAGES = 5
@@ -199,7 +199,42 @@ def normalize_image_locale(lang: Optional[str]) -> str:
     return 'es'
 
 
+# Imágenes para proyectar en clase (mejora THOR 18/12/2026): pocas palabras y
+# elementos grandes. Se añade al FINAL de todo prompt, también a los detallados del
+# planificador visual, para que gane a una lista larga de rótulos anterior.
+IMAGE_MAX_LABELS = int(os.getenv('IMAGE_MAX_LABELS', '6'))
+IMAGE_MAX_WORDS_PER_LABEL = int(os.getenv('IMAGE_MAX_WORDS_PER_LABEL', '3'))
+# Horizontal para que la imagen llene la diapositiva 16:9 (antes 1024x1024).
+OPENAI_IMAGE_SIZE = os.getenv('OPENAI_IMAGE_SIZE', '1536x1024')
+
+
+def regla_de_aula(image_locale: str = 'es') -> str:
+    """Regla final de texto mínimo y elementos grandes para el modelo de imagen."""
+    if normalize_image_locale(image_locale) == 'es':
+        return (
+            '\n\nREGLA FINAL PARA PROYECTAR EN CLASE (tiene prioridad sobre lo anterior): '
+            f'como máximo {IMAGE_MAX_LABELS} rótulos de {IMAGE_MAX_WORDS_PER_LABEL} palabras o menos; '
+            'si arriba se piden más, conserva solo los más importantes. Sin título, frases, párrafos, '
+            'viñetas, tablas ni código dentro de la imagen. Pocos elementos, grandes, que llenen el '
+            'encuadre horizontal 16:9, con mucho espacio libre. Rótulos grandes y en negrita, legibles '
+            'desde el fondo del aula. Fondo limpio y claro, alto contraste, sin marcas de agua.'
+        )
+    return (
+        '\n\nFINAL RULE FOR CLASSROOM PROJECTION (overrides anything above): '
+        f'at most {IMAGE_MAX_LABELS} labels of {IMAGE_MAX_WORDS_PER_LABEL} words or fewer; '
+        'if more are requested above, keep only the most important ones. No title, sentences, '
+        'paragraphs, bullet lists, tables or code inside the image. Few, large elements that fill '
+        'a landscape 16:9 frame, with generous white space. Large bold labels readable from the '
+        'back of the room. Clean light background, high contrast, no watermarks.'
+    )
+
+
 def optimize_prompt_for_image_generation(prompt_text: str, image_locale: str = 'es') -> str:
+    """Prompt final: idioma del curso + regla de aula (texto mínimo, elementos grandes)."""
+    return _optimize_prompt_language(prompt_text, image_locale) + regla_de_aula(image_locale)
+
+
+def _optimize_prompt_language(prompt_text: str, image_locale: str = 'es') -> str:
     """
     Optimize prompt for Gemini/OpenAI image APIs.
 
@@ -472,13 +507,15 @@ def generate_image_openai(
     try:
         optimized_prompt = optimize_prompt_for_image_generation(prompt_text, image_locale)
         if len(optimized_prompt) > 32000:
-            optimized_prompt = optimized_prompt[:32000]
+            regla = regla_de_aula(image_locale)
+            base = _optimize_prompt_language(prompt_text, image_locale)
+            optimized_prompt = base[:32000 - len(regla)] + regla
 
         payload: Dict[str, Any] = {
             'model': model_id,
             'prompt': optimized_prompt,
             'n': 1,
-            'size': '1024x1024',
+            'size': OPENAI_IMAGE_SIZE,
         }
         # Note: do not send response_format — gpt-image-* rejects it (400 unknown_parameter).
         # Response may include either data[0].b64_json or data[0].url depending on model/version.

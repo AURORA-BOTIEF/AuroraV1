@@ -461,7 +461,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: ImagesGen
-      Description: Generate images from prompts using Google Gemini or OpenAI GPT Image (gpt-image-2)
+      Description: Generate images from prompts using Google Gemini or OpenAI GPT Image (gpt-image-2.6-sunburst)
       Runtime: python3.12
       Handler: images_gen.lambda_handler
       CodeUri: ./lambda/images_gen/
