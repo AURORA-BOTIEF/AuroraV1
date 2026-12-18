@@ -1402,6 +1402,30 @@ def _remove_batch_slide_span(existing_structure: Dict[str, Any], batch_index: in
     return True
 
 
+def _quitar_duplicadas_de_la_estructura(structure, s3_client, course_bucket, structure_key):
+    """Al completar el curso, quita las diapositivas duplicadas de la estructura y la
+    vuelve a guardar: el editor y el HTML/PPT final ven la misma lista."""
+    from html_first_generator import drop_duplicate_slides
+
+    slides, removed = drop_duplicate_slides(structure.get('slides') or [])
+    if not removed:
+        return []
+    structure['slides'] = slides
+    structure['total_slides'] = len(slides)
+    structure['duplicate_slides_removed'] = removed
+    logger.info(f"🧹 {len(removed)} diapositiva(s) duplicada(s) quitadas de la estructura")
+    try:
+        s3_client.put_object(
+            Bucket=course_bucket,
+            Key=structure_key,
+            Body=json.dumps(structure, indent=2, ensure_ascii=False),
+            ContentType='application/json',
+        )
+    except Exception as exc:  # noqa: BLE001 - el HTML final también deduplica
+        logger.warning(f"⚠️ No se pudo regrabar la estructura sin duplicados: {exc}")
+    return removed
+
+
 def merge_html_first_incremental_structure(
     existing_structure: Dict[str, Any],
     incoming_structure: Dict[str, Any],
@@ -1740,6 +1764,15 @@ def lambda_handler(event, context):
         book_data['lessons_full'] = list(original_lessons)
         book_data['lessons'] = original_lessons[lesson_start-1:lesson_end]
         
+        # La duración que manda el UI/orquestador es la del curso: el tope de
+        # diapositivas por curso (html_first_generator._deck_slide_share) la lee aquí.
+        if _cdh not in (None, ''):
+            try:
+                if float(_cdh) > 0:
+                    book_data.setdefault('course_metadata', {})['course_duration_hours'] = float(_cdh)
+            except (TypeError, ValueError):
+                logger.warning(f"⚠️ course_duration_hours inválido: {_cdh!r}")
+
         # DYNAMIC SLIDE BUDGET RECALCULATION:
         # Scale slides_per_lesson based on total course hours AND total lessons in the course
         # Target: ~14 slides per hour of course (e.g., 35h -> ~490-500 slides, 28h -> ~390-400 slides)
@@ -1874,6 +1907,7 @@ def lambda_handler(event, context):
                 # Check if this is the final batch
                 if structure['completion_status'] == 'complete' and lesson_end >= total_lessons:
                     logger.info("🎉 FINAL BATCH - Generating complete HTML")
+                    _quitar_duplicadas_de_la_estructura(structure, s3_client, course_bucket, shared_structure_key)
                     
                     # Generate final HTML from complete structure
                     html_content = generate_html_output(
@@ -1914,6 +1948,7 @@ def lambda_handler(event, context):
                 # Check if single-batch (complete)
                 if structure['completion_status'] == 'complete':
                     logger.info("🎉 Single-batch complete - Generating HTML")
+                    _quitar_duplicadas_de_la_estructura(structure, s3_client, course_bucket, shared_structure_key)
                     
                     # Generate final HTML
                     html_content = generate_html_output(

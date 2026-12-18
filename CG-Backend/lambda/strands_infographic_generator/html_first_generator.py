@@ -2693,6 +2693,181 @@ def _build_content_slide_budget(
     }
 
 
+# ---------------------------------------------------------------------------
+# Informe de calidad 15/10/2026, punto 8: tope de diapositivas del curso,
+# diapositivas duplicadas y diagramas de proceso.
+# ---------------------------------------------------------------------------
+
+DECK_SLIDES_PER_COURSE_HOUR = float(os.getenv('DECK_SLIDES_PER_COURSE_HOUR', '14') or 14)
+DECK_MIN_SLIDES_PER_LESSON = 2
+
+
+def _course_duration_hours(book_data: Dict) -> Optional[float]:
+    for meta in (book_data.get('course_metadata') or {}, book_data.get('metadata') or {}, book_data):
+        for key in ('course_duration_hours', 'total_duration_hours'):
+            try:
+                value = float(meta.get(key) or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if value > 0:
+                return value
+        for key in ('total_duration_minutes', 'duration'):
+            try:
+                value = float(meta.get(key) or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if value > 0:
+                return value / 60.0
+    return None
+
+
+def _deck_slide_share(lesson: Dict, book_data: Dict) -> Optional[int]:
+    """Diapositivas de contenido que le tocan a la lección dentro del tope del curso.
+
+    Tope del curso = horas × ``DECK_SLIDES_PER_COURSE_HOUR`` (14 por defecto, el
+    mismo ritmo que ya usaba el cálculo de ``slides_per_lesson``). Se reparte en
+    proporción a la duración de cada lección; sin duraciones, a partes iguales.
+    """
+    hours = _course_duration_hours(book_data)
+    lessons = book_data.get('lessons_full') or book_data.get('lessons') or []
+    if not hours or not lessons:
+        return None
+    deck_total = hours * DECK_SLIDES_PER_COURSE_HOUR
+    outline_modules = book_data.get('outline_modules', [])
+
+    def minutes(item):
+        return (
+            _coerce_positive_int(item.get('duration_minutes'))
+            or _find_outline_lesson_duration_minutes(item, outline_modules)
+        )
+
+    durations = [minutes(item) for item in lessons]
+    own = minutes(lesson)
+    if own and all(durations) and sum(durations) > 0:
+        share = deck_total * own / sum(durations)
+    else:
+        share = deck_total / len(lessons)
+    return max(DECK_MIN_SLIDES_PER_LESSON, int(math.floor(share)))
+
+
+def _apply_deck_slide_cap(budget: Dict[str, Any], share: Optional[int]) -> Dict[str, Any]:
+    """Recorta el presupuesto de la lección a su parte del tope del curso.
+
+    El presupuesto por duración de la lección (8–20 diapositivas para 40 min) no
+    sabía nada del curso: 35 h daban 700–1.000 diapositivas. Solo baja, nunca sube.
+    """
+    if not share:
+        return budget
+    capped = dict(budget)
+    capped['max_content_slides'] = min(budget['max_content_slides'], share)
+    capped['target_content_slides'] = min(budget['target_content_slides'], capped['max_content_slides'])
+    capped['min_content_slides'] = min(budget['min_content_slides'], capped['target_content_slides'])
+    capped['image_slide_target'] = min(budget.get('image_slide_target', 0), capped['target_content_slides'])
+    capped['deck_cap_share'] = share
+    if capped['max_content_slides'] < budget['max_content_slides']:
+        capped['source'] = f"{budget.get('source', 'unknown')}+deck_cap"
+    return capped
+
+
+_STRUCTURAL_LAYOUTS = {
+    'logo-only', 'module-end-logo', 'course-title', 'module-title', 'lesson-title',
+    'thank-you', 'gracias', 'agenda',
+}
+
+
+def _slide_text(slide: Dict) -> str:
+    parts = []
+    for block in slide.get('content_blocks') or []:
+        if not isinstance(block, dict):
+            continue
+        for key in ('heading', 'text', 'code', 'image_reference', 'caption'):
+            if block.get(key):
+                parts.append(str(block[key]))
+        for item in block.get('items') or []:
+            parts.append(item.get('text', '') if isinstance(item, dict) else str(item))
+        for header in block.get('headers') or []:
+            parts.append(str(header))
+        for row in block.get('rows') or []:
+            parts.extend(str(cell) for cell in row)
+        for step in block.get('steps') or []:
+            parts.append(str(step))
+    return ' '.join(parts)
+
+
+def _normalized_words(text: str) -> List[str]:
+    return re.findall(r'\w+', _normalize_text(text or ''))
+
+
+def drop_duplicate_slides(slides: List[Dict], near_threshold: float = 0.9):
+    """Quita diapositivas de contenido repetidas; devuelve ``(slides, quitadas)``.
+
+    Exactas: mismo título y mismo contenido normalizado. Casi exactas: mismo título
+    y ≥90 % de palabras en común (Jaccard). Las diapositivas estructurales (portadas,
+    logos, cierre) y las que no tienen contenido nunca se quitan.
+    """
+    kept, removed = [], []
+    seen_exact = set()
+    seen_by_title: Dict[str, List[set]] = {}
+    for slide in slides or []:
+        layout = str(slide.get('layout') or '').lower()
+        body = _slide_text(slide)
+        words = _normalized_words(body)
+        if layout in _STRUCTURAL_LAYOUTS or len(words) < 4:
+            kept.append(slide)
+            continue
+        title = ' '.join(_normalized_words(slide.get('title', '')))
+        signature = (title, ' '.join(words))
+        word_set = set(words)
+        duplicate = signature in seen_exact
+        if not duplicate:
+            for other in seen_by_title.get(title, []):
+                union = word_set | other
+                if union and len(word_set & other) / len(union) >= near_threshold:
+                    duplicate = True
+                    break
+        if duplicate:
+            removed.append({'slide_number': slide.get('slide_number'), 'title': slide.get('title', '')})
+            continue
+        seen_exact.add(signature)
+        seen_by_title.setdefault(title, []).append(word_set)
+        kept.append(slide)
+    return kept, removed
+
+
+_PROCESS_TITLE_RE = re.compile(
+    r'(?i)\b(proceso|procedimiento|pasos|flujo|ciclo|etapas|fases|secuencia|'
+    r'process|procedure|steps|workflow|flow|lifecycle|stages|phases|pipeline)\b'
+)
+_STEP_PREFIX_RE = re.compile(r'^\s*(?:(?:paso|step|fase|etapa|phase|stage)\s*)?\d+\s*[.):\-–]\s*', re.IGNORECASE)
+
+
+def process_steps_for_block(block: Dict, slide_title: str = '') -> Optional[List[str]]:
+    """Pasos de un diagrama de proceso si el bloque de viñetas lo es.
+
+    Un bloque es proceso cuando el título o su encabezado hablan de pasos, flujo o
+    fases, o cuando todas sus viñetas están numeradas («1.», «Paso 2:»), y tiene de 3
+    a 6 viñetas cortas (≤ 90 caracteres) de un solo nivel.
+    """
+    if not isinstance(block, dict) or block.get('type') != 'bullets':
+        return None
+    items = block.get('items') or []
+    texts = []
+    for item in items:
+        if isinstance(item, dict):
+            if item.get('level', 1) != 1:
+                return None
+            texts.append(str(item.get('text', '')))
+        else:
+            texts.append(str(item))
+    texts = [re.sub(r'<[^>]+>', '', t).strip() for t in texts if str(t).strip()]
+    if not 3 <= len(texts) <= 6 or any(len(t) > 90 for t in texts):
+        return None
+    numbered = all(_STEP_PREFIX_RE.match(t) for t in texts)
+    if not numbered and not _PROCESS_TITLE_RE.search(f"{slide_title} {block.get('heading', '')}"):
+        return None
+    return [_STEP_PREFIX_RE.sub('', t).strip() or t for t in texts]
+
+
 def _extract_first_heading(content: str) -> str:
     if not content:
         return ""
@@ -4366,11 +4541,14 @@ def generate_complete_course(
         logger.info(f"⏱️  Elapsed time: {elapsed_time:.1f}s")
         
         # Generate content slides for this lesson using HTML-First
-        content_slide_budget = _build_content_slide_budget(
-            lesson,
-            book_data.get('outline_modules', []),
-            slides_per_lesson,
-            len(lesson_images),
+        content_slide_budget = _apply_deck_slide_cap(
+            _build_content_slide_budget(
+                lesson,
+                book_data.get('outline_modules', []),
+                slides_per_lesson,
+                len(lesson_images),
+            ),
+            _deck_slide_share(lesson, book_data),
         )
         lesson_slides = generator.generate_from_lesson(
             lesson,
@@ -4542,6 +4720,9 @@ def generate_complete_course(
 
 
 def generate_html_output(slides: List[Dict], style: str = 'professional', image_url_mapping: Dict = None, course_title: str = "Course Presentation") -> str:
+    slides, _duplicates = drop_duplicate_slides(slides)
+    if _duplicates:
+        logger.info(f"🧹 Removed {len(_duplicates)} duplicate slide(s) before rendering: {[d['title'] for d in _duplicates][:5]}")
     """
     Generate final production-ready HTML from slide structures.
     
@@ -4875,6 +5056,40 @@ def generate_html_output(slides: List[Dict], style: str = 'professional', image_
         }}
         
         /* Tables */
+        .process-diagram {{
+            display: flex;
+            gap: 28px;
+            align-items: stretch;
+            margin: 30px 0;
+        }}
+
+        .process-step {{
+            flex: 1;
+            position: relative;
+            background: #eef4fa;
+            border-top: 6px solid {colors['primary']};
+            border-radius: 10px;
+            padding: 18px 16px;
+            font-size: 18pt;
+        }}
+
+        .process-step:not(:last-child)::after {{
+            content: "➜";
+            position: absolute;
+            right: -26px;
+            top: 40%;
+            color: {colors['primary']};
+            font-size: 20pt;
+        }}
+
+        .process-step .step-number {{
+            display: block;
+            font-weight: 700;
+            font-size: 22pt;
+            color: {colors['primary']};
+            margin-bottom: 6px;
+        }}
+
         .slide-table {{
             width: 100%;
             border-collapse: collapse;
@@ -6823,6 +7038,19 @@ def generate_html_output(slides: List[Dict], style: str = 'professional', image_
                             html_parts.append(f'      <li>{_tx_bullet_block(block, item)}</li>')
                     html_parts.append('    </ul>')
                 
+                elif block_type == 'bullets' and process_steps_for_block(block, title):
+                    # Diagrama de proceso: pasos como cajas numeradas con flechas.
+                    heading = block.get('heading', '')
+                    if heading:
+                        html_parts.append(f'    <div class="content-heading">{_tx(heading)}</div>')
+                    html_parts.append('    <div class="process-diagram">')
+                    for step_idx, step_text in enumerate(process_steps_for_block(block, title), 1):
+                        html_parts.append(
+                            f'      <div class="process-step"><span class="step-number">{step_idx}</span>'
+                            f'<span class="step-text">{_tx(step_text)}</span></div>'
+                        )
+                    html_parts.append('    </div>')
+
                 elif block_type == 'bullets':
                     heading = block.get('heading', '')
                     if heading:

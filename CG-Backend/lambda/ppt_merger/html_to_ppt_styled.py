@@ -2066,6 +2066,7 @@ def create_content_slide(prs, layout, slide_html, logo_bytes, ctx):
     code_elem = content_elem.find(class_='code-block')
     callout_elem = content_elem.find(class_='callout')
     table_elem = content_elem.find('table', class_='slide-table')
+    process_elem = content_elem.find(class_='process-diagram')
     
     current_top = content_top_pos
 
@@ -2079,6 +2080,9 @@ def create_content_slide(prs, layout, slide_html, logo_bytes, ctx):
 
     if table_elem:
         current_top = add_table_block(slide, table_elem, current_top, bullet_left, bullet_width)
+
+    if process_elem:
+        current_top = add_process_diagram(slide, process_elem, current_top, bullet_left, bullet_width)
 
     if bullets_elem:
         current_top = add_bullets(
@@ -2094,6 +2098,94 @@ def create_content_slide(prs, layout, slide_html, logo_bytes, ctx):
     
     add_logo_bottom_left(slide, logo_bytes)
     return slide
+
+
+def table_font_sizes(num_rows: int, num_cols: int):
+    """(cabecera, cuerpo) en pt según filas y columnas."""
+    density = num_rows * max(1, num_cols)
+    if num_rows <= 6 and num_cols <= 4:
+        return 14, 12
+    if num_rows <= 10 and density <= 40:
+        return 12, 11
+    return 11, 10
+
+
+def table_column_fractions(headers, rows, num_cols: int):
+    """Fracción del ancho por columna, proporcional al texto más largo de cada una
+    (acotado: ninguna columna baja del 8 % ni pasa del 60 %)."""
+    lengths = []
+    for c in range(num_cols):
+        texts = [headers[c]] if c < len(headers) else []
+        texts += [r[c] for r in rows if c < len(r)]
+        longest = max((len(str(t)) for t in texts), default=1)
+        lengths.append(min(max(longest, 4), 60))
+    total = float(sum(lengths)) or 1.0
+    fractions = [max(0.08, min(0.6, n / total)) for n in lengths]
+    norm = sum(fractions)
+    return [f / norm for f in fractions]
+
+
+def add_process_diagram(slide, process_elem, top, left=None, width=None):
+    """Diagrama de proceso nativo: una caja redondeada numerada por paso, unidas por
+    flechas (``.process-diagram`` del HTML). Hasta 6 pasos en una fila."""
+    if left is None:
+        left = CONTENT_LEFT
+    if width is None:
+        width = CONTENT_WIDTH
+    steps = []
+    for step in process_elem.find_all(class_='process-step'):
+        number = step.find(class_='step-number')
+        text = step.find(class_='step-text')
+        steps.append((
+            number.get_text(strip=True) if number else str(len(steps) + 1),
+            (text or step).get_text(" ", strip=True),
+        ))
+    if not steps:
+        return top
+    gap = Inches(0.45)
+    box_width = int((width - gap * (len(steps) - 1)) / len(steps))
+    box_height = Inches(2.6)
+    text_pt = 16 if len(steps) <= 4 else 14
+    for idx, (number, text) in enumerate(steps):
+        box_left = left + idx * (box_width + gap)
+        box = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, box_left, top, box_width, box_height)
+        box.fill.solid()
+        box.fill.fore_color.rgb = RGBColor(238, 244, 250)
+        box.line.color.rgb = COLORS['primary']
+        box.line.width = Pt(1.5)
+        tf = box.text_frame
+        tf.word_wrap = True
+        tf.vertical_anchor = MSO_ANCHOR.TOP
+        tf.margin_left = tf.margin_right = Inches(0.12)
+        tf.margin_top = Inches(0.15)
+        p = tf.paragraphs[0]
+        p.alignment = PP_ALIGN.CENTER
+        run = p.add_run()
+        run.text = number
+        run.font.size = Pt(26)
+        run.font.bold = True
+        run.font.color.rgb = COLORS['primary']
+        run.font.name = FONTS['body']
+        p2 = tf.add_paragraph()
+        p2.alignment = PP_ALIGN.CENTER
+        run2 = p2.add_run()
+        run2.text = text
+        run2.font.size = Pt(text_pt)
+        run2.font.color.rgb = COLORS['text_black']
+        run2.font.name = FONTS['body']
+        if idx < len(steps) - 1:
+            arrow = slide.shapes.add_shape(
+                MSO_SHAPE.RIGHT_ARROW,
+                box_left + box_width + Inches(0.07),
+                top + int(box_height / 2) - Inches(0.15),
+                gap - Inches(0.14),
+                Inches(0.3),
+            )
+            arrow.fill.solid()
+            arrow.fill.fore_color.rgb = COLORS['bullet_marker']
+            arrow.line.fill.background()
+    logger.info(f"   🔀 Added process diagram: {len(steps)} steps")
+    return top + box_height + Inches(0.3)
 
 
 def add_table_block(slide, table_elem, top, left=None, width=None):
@@ -2128,18 +2220,23 @@ def add_table_block(slide, table_elem, top, left=None, width=None):
     if num_cols == 0 or num_rows == 0:
         return top
 
+    # Tamaños según densidad: una tabla de 12 filas no cabe a 14/12 pt.
+    header_pt, body_pt = table_font_sizes(num_rows, num_cols)
+
     # Calculate row height and table height
-    row_height = Inches(0.45)
+    row_height = Inches(0.45 if body_pt >= 12 else 0.36)
     table_height = row_height * num_rows
     max_table_height = Inches(5.0)
     if table_height > max_table_height:
         table_height = max_table_height
         row_height = table_height / num_rows
 
-    col_width = width / num_cols
-
     tbl_shape = slide.shapes.add_table(num_rows, num_cols, left, top, width, table_height)
     table = tbl_shape.table
+
+    # Anchos proporcionales al texto de cada columna (antes, todas iguales).
+    for c_idx, fraction in enumerate(table_column_fractions(headers, rows, num_cols)):
+        table.columns[c_idx].width = int(width * fraction)
 
     # Style the table
     row_idx = 0
@@ -2153,7 +2250,7 @@ def add_table_block(slide, table_elem, top, left=None, width=None):
                 cell.fill.solid()
                 cell.fill.fore_color.rgb = COLORS['primary']  # #003366
                 p = cell.text_frame.paragraphs[0]
-                p.font.size = Pt(14)
+                p.font.size = Pt(header_pt)
                 p.font.bold = True
                 p.font.color.rgb = COLORS['white']
                 p.font.name = FONTS['body']
@@ -2178,7 +2275,7 @@ def add_table_block(slide, table_elem, top, left=None, width=None):
                 else:
                     cell.fill.fore_color.rgb = COLORS['white']
                 p = cell.text_frame.paragraphs[0]
-                p.font.size = Pt(12)
+                p.font.size = Pt(body_pt)
                 p.font.color.rgb = COLORS['text_black']
                 p.font.name = FONTS['body']
                 p.alignment = PP_ALIGN.LEFT
