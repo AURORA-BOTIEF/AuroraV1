@@ -44,6 +44,7 @@ from referent_check import (
     inyectar_organizacion_y_pais,
     mensaje_de_correccion,
     presupuesto_de_duracion,
+    es_laboratorio_asistido,
     referencias_a_labs_posteriores,
     requisitos_declarados,
     salidas_de_laboratorios,
@@ -114,6 +115,52 @@ def _reintento_requisitos_habilitado() -> bool:
     return os.getenv("REQUIREMENTS_RETRY", "1").strip().lower() not in (
         "0", "false", "no", "off",
     )
+
+
+def _reintento_prohibiciones_habilitado() -> bool:
+    """B10 (prohibición): el laboratorio usa algo que el temario prohíbe
+    explícitamente. Reintento por defecto: la señal es el texto del temario."""
+    return os.getenv("LAB_RETRY_SYLLABUS_PROHIBITIONS", "true").strip().lower() not in (
+        "0", "false", "no", "off"
+    )
+
+
+def _reintento_elementos_temario_habilitado() -> bool:
+    """B10 (elemento ausente): **apagado por defecto**, como B3p. La extracción de
+    citas y nombres propios aún no se ha medido sobre cursos reales; se registra en
+    el informe y el reintento se enciende con ``LAB_RETRY_SYLLABUS_ITEMS=1``."""
+    return os.getenv("LAB_RETRY_SYLLABUS_ITEMS", "false").strip().lower() in (
+        "1", "true", "yes", "on"
+    )
+
+
+def _reintento_criterios_ia_habilitado() -> bool:
+    """B11: reintentar cuando el laboratorio exige una salida exacta a un asistente
+    de IA (por defecto sí). ``LAB_RETRY_AI_CRITERIA=0`` lo deja en solo informe."""
+    return os.getenv("LAB_RETRY_AI_CRITERIA", "true").strip().lower() not in (
+        "0", "false", "no", "off"
+    )
+
+
+def _bloque_temario(lab_plan: dict, master_context: dict) -> str:
+    """B10: elementos que la actividad del temario nombra y prohibiciones del temario."""
+    lineas = []
+    elementos = [
+        e.get("valor") if isinstance(e, dict) else str(e)
+        for e in (lab_plan.get("elementos_del_temario") or [])
+    ]
+    if elementos:
+        lineas.append(
+            "SYLLABUS ITEMS THIS LAB MUST COVER (use these exact names in the steps): "
+            + "; ".join(e for e in elementos if e)
+        )
+    prohibiciones = master_context.get("prohibiciones_del_temario") or []
+    if prohibiciones:
+        lineas.append(
+            "SYLLABUS PROHIBITIONS (never use or require them): "
+            + "; ".join(p.get("frase", "") for p in prohibiciones)
+        )
+    return "\n".join(lineas)
 
 
 def _reintento_entorno_habilitado() -> bool:
@@ -846,6 +893,7 @@ THOR_QUALITY_RULES = """THOR QUALITY RULES (MANDATORY - informe de mejoras):
 7. LIMITACIONES DE IA: In Validation & Testing include at least one adversarial case: nonexistent/contradictory information, missing evidence, or instructions embedded in documents (prompt injection).
 8. PROMPTING: Evaluate precision, traceability, uncertainty, usefulness and human supervision; do NOT require exposing internal reasoning as a success criterion.
 9. PEDAGOGÍA: Favor experimentation and reinforcement over documentation/captures.
+10. SALIDAS DE IA POR CRITERIOS: An AI assistant's answer is never identical twice. Never show an AI answer as the exact/expected output to match, and never ask to compare it word for word. Validate it with criteria: what it must contain (data from the input files, sections, format, length), what it must not contain (invented data, data not in the inputs) and how the student checks each criterion. An example answer, if any, is labeled 'Ejemplo orientativo (la respuesta variará)'.
 """
 
 
@@ -2034,6 +2082,7 @@ COURSE CONTEXT (brief):
 LAB SPECIFICATION:
 {labs_summary_text}
 {autocontenido_section}
+{_bloque_temario(lab_plan, master_context)}
 {lesson_context_section}
 {demo_section}
 {audience_section}
@@ -2459,6 +2508,7 @@ CRITICAL FORMATTING RULES
 7. LIMITACIONES DE IA: In Validation & Testing include at least one adversarial case: nonexistent/contradictory information, missing evidence, or instructions embedded in documents (prompt injection).
 8. PROMPTING: Evaluate precision, traceability, uncertainty, usefulness and human supervision; do NOT require exposing internal reasoning as a success criterion.
 9. PEDAGOGÍA: Favor experimentation and reinforcement over documentation/captures.
+10. SALIDAS DE IA POR CRITERIOS: An AI assistant's answer is never identical twice. Never show an AI answer as the exact/expected output to match, and never ask to compare it word for word. Validate it with criteria: what it must contain (data from the input files, sections, format, length), what it must not contain (invented data, data not in the inputs) and how the student checks each criterion. An example answer, if any, is labeled 'Ejemplo orientativo (la respuesta variará)'.
 
 ═══════════════════════════════════════════════════════════════════════════════
 OUTPUT FORMAT (USE DELIMITERS)
@@ -2958,6 +3008,7 @@ def lambda_handler(event, context):
             'target_language': target_language,  # NEW: Pass language to prompt
             'manual_reference_text': manual_reference_text,
             'additional_requirements': additional_requirements,
+            'prohibiciones_del_temario': master_plan.get('prohibiciones_del_temario') or [],
             'audience_profile': (master_plan.get('metadata') or {}).get('audience_profile'),
             'course_title': (master_plan.get('metadata') or {}).get('course_title') or '',
             'course_description': (master_plan.get('metadata') or {}).get('course_description') or '',
@@ -3162,6 +3213,10 @@ def lambda_handler(event, context):
                                 # A2e reads the syllabus only. The manual is not a list of
                                 # scenario entities. An earlier lab still does not supply inputs.
                                 temario=outline_reference_text,
+                                # B10/B11 (informe 15/10/2026).
+                                asistido=es_laboratorio_asistido(lab_plan),
+                                elementos_del_temario=lab_plan.get("elementos_del_temario"),
+                                prohibiciones=master_context.get("prohibiciones_del_temario"),
                             )
 
                         def _altas(informe: dict) -> list:
@@ -3184,6 +3239,18 @@ def lambda_handler(event, context):
                                 and (
                                     v.get("verificacion") != "C2"
                                     or _reintento_entorno_habilitado()
+                                )
+                                and (
+                                    v.get("verificacion") != "B10"
+                                    or (
+                                        _reintento_prohibiciones_habilitado()
+                                        if v.get("tipo") == "prohibicion"
+                                        else _reintento_elementos_temario_habilitado()
+                                    )
+                                )
+                                and (
+                                    v.get("verificacion") != "B11"
+                                    or _reintento_criterios_ia_habilitado()
                                 )
                             ]
 
@@ -3286,7 +3353,7 @@ def lambda_handler(event, context):
                                 altas, "lab"
                             )
                             raise RuntimeError(
-                                f"B1/B2/B6 check failed for {lab_id}: "
+                                f"B1/B2/B6/B10/B11 check failed for {lab_id}: "
                                 f"{len(altas)} high-confidence finding(s)"
                             )
 

@@ -604,6 +604,36 @@ class ContentValidator:
             suggestion="Incluir al menos un caso que eval\u00fae incertidumbre, contradicci\u00f3n o instrucciones incrustadas en documentos."
         )
 
+    AI_LAB_PATTERN = re.compile(
+        r"(?i)\b(copilot|chatgpt|gemini|asistente de ia|ai assistant)\b"
+    )
+    AI_EXACT_OUTPUT_PATTERN = re.compile(
+        r"(?i)\b(?:respuesta|salida|resultado|output|response|answer)\b[^.\n]{0,70}?"
+        r"\b(?:exact\w*|id[\u00e9e]ntic\w*|literal\w*|verbatim|palabra por palabra|word for word)"
+    )
+    AI_EXACT_NEGATION = re.compile(r"(?i)\b(?:no|nunca|never|not|var[\u00edi]a\w*|vary)\b")
+
+    def validate_ai_output_criteria(self, content: str) -> None:
+        """Informe de calidad 15/10: la salida de un asistente de IA se valida con
+        criterios, no pidiendo una respuesta exacta (la del modelo cambia cada vez)."""
+        if not self.AI_LAB_PATTERN.search(content):
+            return
+        sin_codigo = re.sub(r"```.*?```", " ", content, flags=re.S)
+        for match in self.AI_EXACT_OUTPUT_PATTERN.finditer(sin_codigo):
+            inicio = max(sin_codigo.rfind(".", 0, match.start()), sin_codigo.rfind("\n", 0, match.start())) + 1
+            if self.AI_EXACT_NEGATION.search(sin_codigo[inicio:match.end()]):
+                continue
+            self._add_result(
+                "ai_exact_output",
+                ValidationSeverity.WARNING,
+                f"Se exige una salida exacta a un asistente de IA: '{match.group(0)}'",
+                line_number=self._find_line_number(content, match.group(0)),
+                suggestion=(
+                    "Validar con criterios: qu\u00e9 debe contener y qu\u00e9 no, y c\u00f3mo "
+                    "comprobarlo; marcar los ejemplos como orientativos."
+                ),
+            )
+
     def validate_placeholders(self, content: str) -> None:
         """Mejora THOR: los datos no confirmados deben quedar como marcadores visibles."""
         found = self.PLACEHOLDER_PATTERN.findall(content)
@@ -681,6 +711,7 @@ class ContentValidator:
         self.validate_vague_versions(content)
         self.validate_evidence_quality(content)
         self.validate_ai_limitations(content)
+        self.validate_ai_output_criteria(content)
         self.validate_placeholders(content)
         self.validate_duration_consistency(content)
         

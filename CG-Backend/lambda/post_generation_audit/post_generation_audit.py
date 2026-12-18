@@ -800,6 +800,158 @@ def reparar_enlaces_muertos(bucket, project_folder, informe, revisar=None):
     return fresco
 
 
+import unicodedata  # noqa: E402
+
+_LAB_ID_RE = re.compile(r"lab-(\d{2}-\d{2}-\d{2})")
+_NEGACION_USO = re.compile(
+    r"(?i)\b(?:no|nunca|sin|evit\w*|prohibid\w*|never|not|without|fuera del alcance)\b"
+)
+
+
+def _normalizar(texto):
+    texto = unicodedata.normalize("NFD", str(texto or ""))
+    texto = "".join(c for c in texto if unicodedata.category(c) != "Mn")
+    return re.sub(r"[\s_]+", " ", texto.lower())
+
+
+def _usa_termino(texto, termino):
+    for m in re.finditer(r"(?i)(?<!\w)" + re.escape(termino) + r"(?!\w)", texto):
+        inicio = max(texto.rfind(".", 0, m.start()), texto.rfind("\n", 0, m.start())) + 1
+        if not _NEGACION_USO.search(texto[inicio:m.start()]):
+            return True
+    return False
+
+
+def _buscar_listas(valor, clave):
+    """Todos los elementos de las listas ``clave`` a cualquier profundidad."""
+    if isinstance(valor, dict):
+        for k, v in valor.items():
+            if k == clave and isinstance(v, list):
+                yield from v
+            else:
+                yield from _buscar_listas(v, clave)
+    elif isinstance(valor, list):
+        for v in valor:
+            yield from _buscar_listas(v, clave)
+
+
+def cobertura_del_temario(bucket, project_folder):
+    """Cruza el temario con los laboratorios escritos.
+
+    Usa lo que el planificador dejó en el plan (``metadata.labs_del_temario``,
+    ``elementos_del_temario`` por laboratorio, ``prohibiciones_del_temario``) y los
+    ``lab-*.md`` del curso. Por práctica del temario: si tiene laboratorio (propio o
+    por fusión); por laboratorio: qué elementos del temario cubre y si usa algo
+    prohibido. Devuelve ``None`` si no hay plan.
+    """
+    crudo = _texto_de_s3(bucket, f"{project_folder}/labguide/lab-master-plan.json")
+    if not crudo:
+        return None
+    try:
+        plan = json.loads(crudo)
+    except json.JSONDecodeError:
+        return None
+    labs_md = {}
+    for clave in sorted(listar(bucket, f"{project_folder}/labguide/")):
+        m = _LAB_ID_RE.search(clave.split("/")[-1])
+        if m and clave.endswith(".md") and "/inputs/" not in clave:
+            labs_md[m.group(1)] = clave  # la última (orden de clave) gana
+    textos = {lab_id: _texto_de_s3(bucket, clave) or "" for lab_id, clave in labs_md.items()}
+
+    planes = [p for p in plan.get("lab_plans") or [] if isinstance(p, dict)]
+    fusion = {}
+    for p in planes:
+        origenes = list(p.get("fusionado_de") or [])
+        # Presupuesto de formato (format_budget.py): la práctica fusionada lista sus
+        # fuentes en ``syllabus_items_combined``.
+        origenes += [
+            o.get("lab_id") for o in p.get("syllabus_items_combined") or [] if isinstance(o, dict)
+        ]
+        for origen in origenes:
+            if origen:
+                fusion[origen] = p.get("lab_id")
+    descartadas = {
+        d.get("lab_id")
+        for d in _buscar_listas((plan.get("metadata") or {}).get("format_budget"), "descartados")
+        if isinstance(d, dict)
+    }
+    temario = (plan.get("metadata") or {}).get("labs_del_temario") or [
+        {"lab_id": p.get("lab_id"), "titulo": p.get("lab_title")} for p in planes
+    ]
+    practicas = []
+    for practica in temario:
+        destino = fusion.get(practica.get("lab_id"), practica.get("lab_id"))
+        practicas.append({
+            **practica,
+            "laboratorio": destino if destino in textos else None,
+            "fusionado_en": destino if destino != practica.get("lab_id") else None,
+            "estado": (
+                "cubierta" if destino in textos
+                else "descartada_por_formato" if practica.get("lab_id") in descartadas
+                else "sin_laboratorio"
+            ),
+        })
+
+    prohibiciones = plan.get("prohibiciones_del_temario") or []
+    laboratorios = []
+    total_elementos = cubiertos = 0
+    incumplimientos = []
+    for p in planes:
+        lab_id = p.get("lab_id")
+        texto = textos.get(lab_id)
+        elementos = [
+            e.get("valor") if isinstance(e, dict) else str(e)
+            for e in p.get("elementos_del_temario") or []
+        ]
+        presentes, ausentes = [], []
+        if texto is not None:
+            cuerpo = _normalizar(texto)
+            for elemento in elementos:
+                clave = _normalizar(elemento)
+                (presentes if clave in cuerpo or clave.replace(" ", "") in cuerpo.replace(" ", "")
+                 else ausentes).append(elemento)
+        total_elementos += len(elementos) if texto is not None else 0
+        cubiertos += len(presentes)
+        usados = []
+        for prohibicion in prohibiciones:
+            for termino in prohibicion.get("terminos") or []:
+                if texto and _usa_termino(texto, termino):
+                    usados.append({"termino": termino, "frase": prohibicion.get("frase")})
+        incumplimientos.extend({"lab_id": lab_id, **u} for u in usados)
+        laboratorios.append({
+            "lab_id": lab_id,
+            "titulo": p.get("lab_title"),
+            "escrito": texto is not None,
+            "elementos_cubiertos": presentes,
+            "elementos_ausentes": ausentes,
+            "prohibiciones_usadas": usados,
+        })
+
+    sin_laboratorio = [x for x in practicas if x["estado"] == "sin_laboratorio"]
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "project_folder": project_folder,
+        "resumen": {
+            "practicas_del_temario": len(practicas),
+            "practicas_cubiertas": len(practicas) - len(sin_laboratorio),
+            "practicas_fusionadas": sum(1 for x in practicas if x["fusionado_en"]),
+            "practicas_descartadas_por_formato": sum(
+                1 for x in practicas if x["estado"] == "descartada_por_formato"
+            ),
+            "elementos_del_temario": total_elementos,
+            "elementos_cubiertos": cubiertos,
+            "cobertura_elementos": round(cubiertos / total_elementos, 3) if total_elementos else None,
+            "prohibiciones": len(prohibiciones),
+            "prohibiciones_incumplidas": len(incumplimientos),
+            "ok": not sin_laboratorio and cubiertos == total_elementos and not incumplimientos,
+        },
+        "practicas": practicas,
+        "laboratorios": laboratorios,
+        "prohibiciones": prohibiciones,
+        "incumplimientos": incumplimientos,
+    }
+
+
 def lambda_handler(event, context):
     body = parse_event_body(event)
     project_folder = (body.get("project_folder") or "").strip()
@@ -859,6 +1011,24 @@ def lambda_handler(event, context):
             ContentType="application/json",
         )
 
+        # Cobertura temario-laboratorios (informe 15/10/2026): informe, no bloquea.
+        cobertura_key = None
+        resumen_cobertura = None
+        try:
+            cobertura = cobertura_del_temario(bucket, project_folder)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("No se pudo calcular la cobertura del temario: %s", exc)
+            cobertura = None
+        if cobertura:
+            cobertura_key = f"{project_folder}/validation/syllabus-coverage.json"
+            s3.put_object(
+                Bucket=bucket,
+                Key=cobertura_key,
+                Body=json.dumps(cobertura, ensure_ascii=False, indent=2).encode("utf-8"),
+                ContentType="application/json",
+            )
+            resumen_cobertura = cobertura["resumen"]
+
         logger.info(
             "Auditoría: %s entradas, %s salidas, %s enlaces públicos (%s muertos)",
             len(manifest["inputs"]["outline"]),
@@ -873,6 +1043,8 @@ def lambda_handler(event, context):
             "enlaces_key": enlaces_key,
             "resumen_enlaces": enlaces["resumen"],
             "gate": enlaces["gate"],
+            "coverage_key": cobertura_key,
+            "resumen_cobertura": resumen_cobertura,
         }
     except Exception as exc:  # noqa: BLE001
         logger.error("Error en la auditoría posterior: %s", exc, exc_info=True)

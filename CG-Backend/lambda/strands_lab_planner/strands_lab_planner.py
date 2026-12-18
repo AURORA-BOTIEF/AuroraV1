@@ -33,10 +33,12 @@ from referent_check import (
     auditar_contrato,
     auditar_duraciones_curso,
     auditar_plan,
+    elementos_requeridos,
     entorno_de_peticion,
     mensaje_de_correccion,
     preflight_duracion,
     presupuesto_de_duracion,
+    prohibiciones_del_temario,
     reconciliar_cantidades,
     reconciliar_contrato,
     reconciliar_duraciones,
@@ -1474,6 +1476,26 @@ def lambda_handler(event, context):
                 'quality_warnings': [],
             }
         
+        # Inventario del temario antes del presupuesto de formato: base del informe
+        # de cobertura (post_generation_audit.cobertura_del_temario).
+        labs_del_temario = [
+            {"lab_id": l.get("lab_id"), "titulo": l.get("lab_title"),
+             "modulo": l.get("module_number"), "duracion": l.get("duration_minutes")}
+            for l in labs
+        ]
+        # Prohibiciones explícitas del temario (informe 15/10/2026): van al prompt
+        # del planificador y del writer, y el writer las audita (B10).
+        prohibiciones = prohibiciones_del_temario(flatten_to_text(outline_data))
+        if prohibiciones:
+            print(f"🚫 Prohibiciones del temario: {[p['frase'] for p in prohibiciones]}")
+        requisitos_para_el_plan = lab_requirements
+        if prohibiciones:
+            requisitos_para_el_plan = (
+                (lab_requirements or "")
+                + "\nSYLLABUS PROHIBITIONS (never plan these): "
+                + "; ".join(p["frase"] for p in prohibiciones)
+            ).strip()
+
         # Step 2b: Selección del manual de referencia (paso 0 de calidad).
         # Antes se recortaba por encabezado (man_text[:10000]) ANTES de conocer los
         # labs, así que el planeador veía ~4% de un manual real y el resto lo inventaba.
@@ -1498,7 +1520,7 @@ def lambda_handler(event, context):
         master_plan = generate_lab_master_plan(
             labs=labs,
             course_info=course_info,
-            additional_requirements=lab_requirements,
+            additional_requirements=requisitos_para_el_plan,
             manual_reference_excerpt=manual_reference_excerpt,
             model_provider=model_provider
         )
@@ -1525,7 +1547,7 @@ def lambda_handler(event, context):
             regenerar=lambda correccion: generate_lab_master_plan(
                 labs=labs,
                 course_info=course_info,
-                additional_requirements=lab_requirements,
+                additional_requirements=requisitos_para_el_plan,
                 manual_reference_excerpt=manual_reference_excerpt,
                 model_provider=model_provider,
                 correction=correccion,
@@ -1603,6 +1625,21 @@ def lambda_handler(event, context):
                 f"temario en {contrato_informe['labs']} laboratorio(s)"
             )
 
+        # B10: lo que la actividad del temario nombra (citas y nombres propios de su
+        # objetivo y descripción) queda en el plan para el writer y el informe de
+        # cobertura. Se calcula sobre lo que A5 copió del temario, antes de que el
+        # presupuesto de formato fusione prácticas.
+        elementos_por_lab = {}
+        for plan_lab in master_plan.get("lab_plans") or ():
+            elementos = elementos_requeridos(
+                f"{plan_lab.get('outline_objective') or ''}. "
+                f"{plan_lab.get('outline_description') or ''}"
+            )
+            if elementos:
+                plan_lab["elementos_del_temario"] = elementos
+                elementos_por_lab[plan_lab.get("lab_id")] = elementos
+        master_plan["prohibiciones_del_temario"] = prohibiciones
+
         # Format budget gate. Pre-flight used to print and continue; practices that
         # do not fit the syllabus profile are merged or dropped before the writer runs.
         # A selective update keeps the labs the caller asked to regenerate.
@@ -1664,6 +1701,22 @@ def lambda_handler(event, context):
                 f"{preflight['modulos_con_aviso']} módulo(s) del temario"
             )
 
+        # Una práctica fusionada por el presupuesto conserva los elementos del
+        # temario de todas sus fuentes.
+        for plan_lab in master_plan.get("lab_plans") or ():
+            fuentes = [
+                f.get("lab_id") for f in plan_lab.get("syllabus_items_combined") or ()
+                if isinstance(f, dict)
+            ]
+            if fuentes:
+                unidos = []
+                for fuente in fuentes:
+                    for elemento in elementos_por_lab.get(fuente) or ():
+                        if elemento not in unidos:
+                            unidos.append(elemento)
+                if unidos:
+                    plan_lab["elementos_del_temario"] = unidos
+
         # Selective regeneration plans only the requested labs, then merges them
         # into the saved plan. The count audit has to see the whole syllabus,
         # not that subset, or every partial update looks like extra labs.
@@ -1712,6 +1765,7 @@ def lambda_handler(event, context):
             'additional_requirements': lab_requirements,
             'lab_plans_source': 'outline_fallback' if outline_fallback else 'ai',
             'lab_plans_count': len(lab_plan_list),
+            'labs_del_temario': labs_del_temario,
             'referential_integrity': {
                 'check': 'A1',
                 'total_referentes': referential_report['total'],

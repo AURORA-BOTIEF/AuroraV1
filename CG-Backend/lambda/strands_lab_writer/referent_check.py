@@ -2162,8 +2162,16 @@ def auditar_laboratorio(
     expected_outcomes=None,
     entorno: dict | None = None,
     temario: str | None = None,
+    asistido: bool = False,
+    elementos_del_temario=None,
+    prohibiciones=None,
 ) -> dict:
-    """B1/B2/B3/B6: cierre de referentes y de duración.
+    """B1/B2/B3/B6/B10/B11: cierre de referentes y de duración.
+
+    B10: ``elementos_del_temario`` (lo que la actividad del temario nombra) debe
+    aparecer en el laboratorio y ``prohibiciones`` (lo que el temario prohíbe) no
+    puede usarse. B11: si ``asistido`` (laboratorio con asistente de IA), la salida
+    de la IA se valida con criterios, no con un texto exacto.
 
     Recorre las apariciones **en orden**. Una aparición es válida si el referente
     ya se introdujo antes en el propio laboratorio, si está declarado en las
@@ -2309,6 +2317,44 @@ def auditar_laboratorio(
                 "presupuesto": duracion.get("presupuesto"),
             }
         )
+
+    # B10: lo que la actividad del temario nombra debe aparecer en el laboratorio, y
+    # lo que el temario prohíbe no puede usarse.
+    for ausente in elementos_ausentes(laboratorio_md or "", elementos_del_temario):
+        violaciones.append(
+            {
+                "valor": ausente,
+                "tipo": "elemento_del_temario",
+                "inicio": 0,
+                "confianza": "alta",
+                "verificacion": "B10",
+            }
+        )
+    for uso in usos_prohibidos(laboratorio_md or "", prohibiciones):
+        violaciones.append(
+            {
+                "valor": uso["termino"],
+                "tipo": "prohibicion",
+                "inicio": uso["inicio"],
+                "confianza": "alta",
+                "verificacion": "B10",
+                "frase": uso["frase"],
+            }
+        )
+
+    # B11: en un laboratorio con asistente de IA la respuesta varía; se valida con
+    # criterios (qué debe contener y qué no), no comparándola con un texto exacto.
+    if asistido:
+        for hallazgo in salidas_exactas_de_ia(laboratorio_md or ""):
+            violaciones.append(
+                {
+                    "valor": hallazgo["valor"],
+                    "tipo": "salida_ia",
+                    "inicio": hallazgo["inicio"],
+                    "confianza": hallazgo["confianza"],
+                    "verificacion": "B11",
+                }
+            )
 
     # A2: las cantidades del temario no se cambian. Se compara el mismo sustantivo
     # en las fuentes (temario + manual) y en la guía; el temario es la verdad.
@@ -2564,6 +2610,40 @@ def mensaje_de_correccion(violaciones: list[dict], ambito: str) -> str:
             "- elimina los mandatos prohibidos usando su equivalente en el shell pedido;\n"
             "- no cambies el objetivo ni recortes resultados para lograrlo; si el paso no cabe "
             "en el shell, sustituye el mandato, no el paso.\n"
+            + "\n".join(lineas)
+        )
+
+    b10 = [v for v in violaciones if v.get("verificacion") == "B10"]
+    if b10:
+        faltan = [v["valor"] for v in b10 if v.get("tipo") == "elemento_del_temario"]
+        prohibidos = [v for v in b10 if v.get("tipo") == "prohibicion"]
+        partes = []
+        if faltan:
+            partes.append(
+                "La actividad del temario nombra elementos que el laboratorio no cubre. "
+                "Incorpóralos en los pasos (no solo en la introducción), con el mismo nombre:\n"
+                + "\n".join(f"- {valor}" for valor in faltan)
+            )
+        if prohibidos:
+            partes.append(
+                "El temario PROHÍBE lo siguiente y el laboratorio lo usa. Sustitúyelo por una "
+                "alternativa permitida sin cambiar el objetivo:\n"
+                + "\n".join(f"- {v['valor']} (temario: «{v.get('frase', '')}»)" for v in prohibidos)
+            )
+        bloques.append("\n".join(partes))
+
+    b11 = [v for v in violaciones if v.get("verificacion") == "B11"]
+    if b11:
+        lineas = [f"- «{v['valor']}»" for v in b11]
+        bloques.append(
+            "El laboratorio exige que el asistente de IA devuelva un texto exacto. Su "
+            "respuesta cambia en cada ejecución: valídala con criterios.\n"
+            "- sustituye la salida exacta por una lista de criterios: qué debe contener "
+            "(datos de los archivos de entrada, secciones, formato, extensión) y qué no "
+            "(datos inventados o ausentes en las entradas), y cómo lo comprueba el estudiante;\n"
+            "- si conservas un ejemplo de respuesta, etiquétalo «Ejemplo orientativo (la "
+            "respuesta variará)»;\n"
+            "- no cambies los prompts, los objetivos ni los entregables.\n"
             + "\n".join(lineas)
         )
 
@@ -4371,3 +4451,287 @@ def reparar_requisitos_contra_temario(markdown: str, temario: str) -> str:
         if valor and valor in texto:
             texto = texto.replace(valor, visible)
     return texto
+
+
+# ---------------------------------------------------------------------------
+# Informe de calidad 15/10/2026: salidas de IA por criterios (B11), elementos y
+# prohibiciones del temario (B10) y menciones a laboratorios anteriores (solo
+# detección: la usa benchmark_calidad.py; la autonomía de cada laboratorio la
+# garantizan B1 con creados_antes=None y el anexo de entradas no entregadas).
+# ---------------------------------------------------------------------------
+
+# B9 (laboratorio autocontenido): menciones a un laboratorio ANTERIOR. Una mención
+# junto a un verbo de dependencia («usa el resultado del laboratorio anterior»,
+# «continúa desde la práctica 2») es una dependencia; una mención suelta («como
+# viste en el laboratorio 1») es contexto y solo se registra.
+_UNIDAD_ANTERIOR_RE = re.compile(
+    r"\b(?:(?:anterior|anteriores|previo|previa|previos|previas)\s+"
+    r"(?:" + _UNIDADES_LAB + r")"
+    r"|(?:" + _UNIDADES_LAB + r")\s+"
+    r"(?:anterior|anteriores|previo|previa|previos|previas))\b"
+)
+
+_DEPENDENCIA_ANTERIOR_RE = re.compile(
+    r"\b(?:usa|use|usar|utiliza|utilice|utilizar|abre|abra|abrir|retoma|retome|retomar|"
+    r"continua|continue|continuar|partiendo|parte de|reutiliza|reutilice|reutilizar|"
+    r"resultado|resultados|salida|salidas|creado|creada|creados|creadas|generado|"
+    r"generada|generados|generadas|obtenido|obtenida|completado|completada|"
+    r"output|outputs|created|built|continue from|reuse)\b"
+)
+
+def referencias_a_labs_anteriores(
+    texto: str, posicion: int, orden: list[str]
+) -> list[dict]:
+    """B9: menciones a un laboratorio **anterior** al actual.
+
+    El informe de calidad del 15/10/2026 pide laboratorios autocontenidos: cada uno
+    se ejecuta solo, con sus entradas incluidas. Una mención en la misma frase que un
+    verbo de dependencia («usa el archivo creado en el laboratorio 2») es de **alta**
+    confianza; una mención sin él («como viste en la práctica anterior») es contexto y
+    queda con **baja**.
+
+    Args:
+        texto: markdown del laboratorio.
+        posicion: índice **0-based** del laboratorio actual dentro de ``orden``.
+        orden: identificadores de laboratorio en el orden del plan.
+    """
+    if not texto or not orden or posicion <= 0:
+        return []
+    actual = posicion + 1
+    # Los nombres de fichero no son menciones: «Practica1_MAPE.xlsx» no es «práctica 1».
+    sin_ficheros = re.sub(r"[\w\-./\\:]+\.[A-Za-z0-9]{1,5}\b", " ", _texto_sin_bloques(texto))
+    normalizado = normalizar(sin_ficheros)
+    hallados: list[dict] = []
+    vistos: set[str] = set()
+
+    def frase_de(inicio: int, fin: int) -> str:
+        izquierda = max(
+            normalizado.rfind(".", 0, inicio), normalizado.rfind("\n", 0, inicio)
+        )
+        derecha_punto = normalizado.find(".", fin)
+        derecha_linea = normalizado.find("\n", fin)
+        candidatos = [d for d in (derecha_punto, derecha_linea) if d != -1]
+        derecha = min(candidatos) if candidatos else len(normalizado)
+        return normalizado[izquierda + 1:derecha]
+
+    def anadir(coincidencia, destino: str) -> None:
+        valor = coincidencia.group(0).strip()
+        clave = valor.lower()
+        if not clave or clave in vistos:
+            return
+        vistos.add(clave)
+        frase = frase_de(coincidencia.start(), coincidencia.end())
+        dependencia = bool(_DEPENDENCIA_ANTERIOR_RE.search(frase))
+        hallados.append(
+            {
+                "valor": valor,
+                "laboratorio_anterior": destino,
+                "frase": frase.strip()[:200],
+                "confianza": "alta" if dependencia else "baja",
+            }
+        )
+
+    for coincidencia in _UNIDAD_NUMERO_RE.finditer(normalizado):
+        numero = _numero_de(coincidencia.group(1))
+        if not numero or numero >= actual or numero > len(orden):
+            continue
+        anadir(coincidencia, orden[numero - 1])
+
+    for coincidencia in _UNIDAD_ANTERIOR_RE.finditer(normalizado):
+        anadir(coincidencia, orden[posicion - 1])
+
+    return hallados
+
+_LAB_ASISTIDO_RE = re.compile(
+    r"(?i)\b(copilot|chatgpt|gemini|claude|asistente de ia|ai assistant|"
+    r"inteligencia artificial generativa|generative ai|prompt\w*)\b"
+)
+
+def es_laboratorio_asistido(lab_plan: dict) -> bool:
+    plan = lab_plan or {}
+    texto = " ".join(
+        str(plan.get(k) or "")
+        for k in ("lab_title", "title", "scope", "description")
+    ) + " " + " ".join(str(x) for x in plan.get("key_technologies") or [])
+    return bool(_LAB_ASISTIDO_RE.search(texto))
+
+_SUJETO_IA = r"(?:copilot|chatgpt|gemini|claude|el asistente|la ia|el modelo|the assistant|the ai|the model)"
+
+_EXACTO_RE = re.compile(
+    r"(?i)\b(?:respuesta|salida|resultado|texto generado|output|response|answer)\b"
+    r"[^.\n]{0,70}?\b(?:exact\w*|id[ée]ntic\w*|literal\w*|verbatim|palabra por palabra|"
+    r"word for word|textual\w*|car[áa]cter por car[áa]cter|igual a la (?:del|de la) gu[íi]a)"
+)
+
+_RESPONDERA_RE = re.compile(
+    r"(?i)\b" + _SUJETO_IA + r"\b[^.\n]{0,50}?\b(?:responder[áa]|devolver[áa]|mostrar[áa]|"
+    r"generar[áa]|contestar[áa]|will (?:respond|return|reply|answer|show|generate))\b"
+    r"[^.\n]{0,25}?(?:exactamente|exactly|lo siguiente|the following)"
+)
+
+_NEGACION_EXACTO_RE = re.compile(
+    r"(?i)\b(?:no|nunca|never|not|jam[áa]s|var[íi]a\w*|vary|differ\w*|distint\w*)\b"
+)
+
+_ETIQUETA_SALIDA_RE = re.compile(
+    r"(?i)^\s*(?:[-*>]\s*)?(?:\*\*|__)?\s*(?:salida esperada|respuesta esperada|resultado esperado|"
+    r"expected (?:output|response|answer|result))\b[^\n]*$"
+)
+
+_ORIENTATIVO_RE = re.compile(
+    r"(?i)(orientativ\w*|ejemplo|example|variar[áa]|puede variar|may vary|will vary|aproximad\w*|similar)"
+)
+
+def salidas_exactas_de_ia(laboratorio_md: str) -> list:
+    """B11: el laboratorio exige que un asistente de IA devuelva un texto exacto.
+
+    Alta: frases que piden la respuesta exacta, idéntica o palabra por palabra
+    («Copilot responderá exactamente…»), salvo negadas («no será idéntica»).
+    Baja: «Salida esperada:» seguida de un bloque sin marcarlo como orientativo.
+    Solo tiene sentido en laboratorios con asistente: lo decide quien llama.
+    """
+    texto = laboratorio_md or ""
+    sin_codigo = re.sub(r"```.*?```", lambda m: " " * len(m.group(0)), texto, flags=re.S)
+    hallazgos = []
+    for patron in (_EXACTO_RE, _RESPONDERA_RE):
+        for m in patron.finditer(sin_codigo):
+            inicio_frase = max(sin_codigo.rfind(".", 0, m.start()), sin_codigo.rfind("\n", 0, m.start())) + 1
+            previo = sin_codigo[inicio_frase:m.end()]
+            if _NEGACION_EXACTO_RE.search(previo):
+                continue
+            hallazgos.append({"valor": m.group(0).strip(), "inicio": m.start(), "confianza": "alta"})
+    lineas = texto.splitlines()
+    dentro = False
+    for i, linea in enumerate(lineas):
+        if linea.strip().startswith("```"):
+            dentro = not dentro
+            continue
+        if dentro or not _ETIQUETA_SALIDA_RE.match(linea) or _ORIENTATIVO_RE.search(linea):
+            continue
+        siguientes = [l for l in lineas[i + 1:i + 4] if l.strip()]
+        if siguientes and siguientes[0].strip().startswith("```"):
+            hallazgos.append({"valor": linea.strip(), "inicio": 0, "confianza": "baja"})
+    vistos, unicos = set(), []
+    for h in hallazgos:
+        if h["valor"].lower() not in vistos:
+            vistos.add(h["valor"].lower())
+            unicos.append(h)
+    return unicos
+
+_CITA_RE = re.compile(r"[\"“”«»]([^\"“”«»\n]{2,60})[\"“”«»]")
+
+_NOMBRE_PROPIO_RE = re.compile(
+    r"\b(?:[A-ZÁÉÍÓÚÑ][\w\-]*[a-z0-9áéíóúñ][\w\-]*|[A-Z]{2,}\d*)"
+    r"(?:\s+(?:[A-ZÁÉÍÓÚÑ][\w\-]*|[A-Z]{2,}\d*|\d+))+"
+)
+
+_NOMBRE_CAMEL_RE = re.compile(r"\b[A-Z][a-z]+[A-Z]\w*\b")
+
+_INICIO_FRASE_RE = re.compile(r"(?:^|[.:;!?\n]\s*|[-*•]\s+)$")
+
+# Palabras que, capitalizadas al principio de un nombre, no son parte de él.
+_ARTICULOS_INICIALES = frozenset(
+    "el la los las un una en con para por de del al the a an in with for on of y o and or".split()
+)
+
+def elementos_requeridos(texto: str) -> list:
+    """Lo que la actividad del temario nombra y el laboratorio debe cubrir.
+
+    Cadenas entre comillas («Informe trimestral») y nombres propios de varias
+    palabras (Power Automate, Microsoft Teams) o con mayúsculas internas
+    (SharePoint). Al principio de una frase la primera palabra puede ir en
+    mayúscula sin ser nombre propio, así que se descarta y el resto debe seguir
+    teniendo dos palabras. Es conservador: prefiere omitir a inventar requisitos.
+    """
+    texto = str(texto or "")
+    elementos = []
+
+    def anadir(valor, tipo):
+        valor = valor.strip(" .,;:")
+        if len(valor) < 3:
+            return
+        if normalizar(valor) in {normalizar(e["valor"]) for e in elementos}:
+            return
+        elementos.append({"valor": valor, "tipo": tipo})
+
+    for m in _CITA_RE.finditer(texto):
+        anadir(m.group(1), "cita")
+    sin_citas = _CITA_RE.sub(" ", texto)
+    for m in _NOMBRE_PROPIO_RE.finditer(sin_citas):
+        palabras = m.group(0).split()
+        if _INICIO_FRASE_RE.search(sin_citas[:m.start()]):
+            palabras = palabras[1:]
+        while palabras and palabras[0].lower() in _ARTICULOS_INICIALES:
+            palabras = palabras[1:]
+        if len(palabras) >= 2:
+            anadir(" ".join(palabras), "nombre")
+    for m in _NOMBRE_CAMEL_RE.finditer(sin_citas):
+        if not any(normalizar(m.group(0)) in normalizar(e["valor"]) for e in elementos):
+            anadir(m.group(0), "nombre")
+    return elementos
+
+def elementos_ausentes(laboratorio_md: str, elementos) -> list:
+    """Elementos del temario que el laboratorio no menciona (sin acentos ni mayúsculas)."""
+    cuerpo = normalizar(laboratorio_md or "")
+    cuerpo_compacto = cuerpo.replace(" ", "")
+    ausentes = []
+    for elemento in elementos or ():
+        valor = elemento.get("valor") if isinstance(elemento, dict) else str(elemento)
+        clave = normalizar(valor)
+        if clave and clave not in cuerpo and clave.replace(" ", "") not in cuerpo_compacto:
+            ausentes.append(valor)
+    return ausentes
+
+_PROHIBICION_TEMARIO_RE = re.compile(
+    r"(?i)\b(?:no\s+(?:se\s+)?(?:usar\w*|utiliz\w*|emple\w*|incluir\w*|incluy\w*|cubr\w*|abord\w*)|"
+    r"sin\s+(?:usar|utilizar|emplear|recurrir a)|evitar|prohibid\w*|queda(?:n)? fuera(?: del alcance)?|"
+    r"fuera del alcance(?: del curso)?(?:\s*:)?|excluye\w*|out of scope|do not use|without using|must not use)\b"
+    r"\s*(?:de\s+|el\s+|la\s+|los\s+|las\s+|:\s*)?([^.;\n]{3,90})"
+)
+
+# «No usar Power Automate en este curso»: el ámbito no es parte del término.
+_AMBITO_FINAL_RE = re.compile(
+    r"(?i)\s+(?:en|durante|dentro de|in|during|within)\s+(?:este|el|esta|la|los|las|ningún|ninguna|"
+    r"this|the|any)?\s*(?:curso|cursos|laboratorio|laboratorios|práctica|prácticas|practica|"
+    r"practicas|taller|módulo|modulo|sesión|sesion|course|courses|lab|labs|workshop|module|session)\b.*$"
+)
+
+_SEPARADORES_PROHIBICION_RE = re.compile(r"(?i)\s*(?:,|\bni\b|\by\b|\bo\b|\bnor\b|\bor\b|\band\b)\s*")
+
+_NEGACION_USO_RE = re.compile(
+    r"(?i)\b(?:no|nunca|sin|evit\w*|prohibid\w*|never|not|without|fuera del alcance)\b"
+)
+
+def prohibiciones_del_temario(texto: str) -> list:
+    """Prohibiciones explícitas del temario: «No se usará VBA ni macros», «Fuera del
+    alcance: Copilot Studio». Devuelve ``[{frase, terminos}]``; los términos son lo
+    que el laboratorio no debe usar."""
+    resultado = []
+    for m in _PROHIBICION_TEMARIO_RE.finditer(str(texto or "")):
+        objeto = _AMBITO_FINAL_RE.sub("", m.group(1).strip())
+        terminos = []
+        for trozo in _SEPARADORES_PROHIBICION_RE.split(objeto):
+            trozo = re.sub(r"(?i)^(?:el|la|los|las|un|una|de|del|the|a|an)\s+", "", trozo.strip(" :\"'«»“”"))
+            if 3 <= len(trozo) <= 40 and len(trozo.split()) <= 4:
+                terminos.append(trozo)
+        if terminos:
+            frase = m.group(0).strip()
+            if frase not in {r["frase"] for r in resultado}:
+                resultado.append({"frase": frase, "terminos": terminos})
+    return resultado
+
+def usos_prohibidos(laboratorio_md: str, prohibiciones) -> list:
+    """Términos prohibidos por el temario que el laboratorio usa (no basta con
+    mencionarlos negados: «sin usar macros» no es un uso)."""
+    texto = laboratorio_md or ""
+    usos = []
+    for prohibicion in prohibiciones or ():
+        for termino in prohibicion.get("terminos") or ():
+            patron = re.compile(r"(?i)(?<!\w)" + re.escape(termino) + r"(?!\w)")
+            for m in patron.finditer(texto):
+                inicio = max(texto.rfind(".", 0, m.start()), texto.rfind("\n", 0, m.start())) + 1
+                if _NEGACION_USO_RE.search(texto[inicio:m.start()]):
+                    continue
+                usos.append({"termino": termino, "frase": prohibicion["frase"], "inicio": m.start()})
+                break
+    return usos
