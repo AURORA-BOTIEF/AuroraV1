@@ -1,0 +1,73 @@
+{
+  "proyecto": "260302 LINUX-ESSENTIALS LPI-010",
+  "generada": "2026-12-18",
+  "laboratorios": [
+    {
+      "lab_id": "03-00-01",
+      "duracion_min": 252,
+      "secciones": 1.0,
+      "secciones_faltantes": [],
+      "marcadores": 0,
+      "dependencias": 0,
+      "salidas_ia_exactas": 0,
+      "duracion_ok": true,
+      "pasos": 15,
+      "verificaciones_por_paso": 5.13,
+      "palabras_por_minuto": 19.4
+    },
+    {
+      "lab_id": "04-00-01",
+      "duracion_min": 252,
+      "secciones": 1.0,
+      "secciones_faltantes": [],
+      "marcadores": 0,
+      "dependencias": 0,
+      "salidas_ia_exactas": 0,
+      "duracion_ok": true,
+      "pasos": 13,
+      "verificaciones_por_paso": 7.0,
+      "palabras_por_minuto": 15.1
+    },
+    {
+      "lab_id": "06-00-01",
+      "duracion_min": 210,
+      "secciones": 1.0,
+      "secciones_faltantes": [],
+      "marcadores": 0,
+      "dependencias": 0,
+      "salidas_ia_exactas": 0,
+      "duracion_ok": true,
+      "pasos": 14,
+      "verificaciones_por_paso": 5.57,
+      "palabras_por_minuto": 19.2
+    }
+  ],
+  "umbrales": {
+    "obligatorias": {
+      "secciones": {
+        "min": 1.0
+      },
+      "marcadores": {
+        "max": 0
+      },
+      "dependencias": {
+        "max": 0
+      },
+      "salidas_ia_exactas": {
+        "max": 0
+      },
+      "duracion_ok": {
+        "igual": true
+      }
+    },
+    "orientativas": {
+      "verificaciones_por_paso": {
+        "min": 2.56
+      },
+      "palabras_por_minuto": {
+        "min": 9.1,
+        "max": 27.2
+      }
+    }
+  }
+}
