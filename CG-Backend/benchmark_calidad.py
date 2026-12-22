@@ -15,7 +15,8 @@ Métricas por laboratorio (con las mismas funciones que usa el pipeline):
   solo cuenta en laboratorios asistidos por IA.
 - ``duracion_ok``: duración declarada coherente con la carga de trabajo (B6).
 - ``verificaciones_por_paso``: «Salida/Resultado esperado» y «verifica» por paso.
-- ``palabras_por_minuto``: palabras de prosa (sin bloques de código) por minuto.
+- ``palabras_por_minuto``: palabras de prosa (sin bloques de código) por minuto. El tope
+  de la banda crece con ``palabras_fijas / duración`` para laboratorios cortos.
 
 Uso:
 
@@ -153,16 +154,58 @@ def _cumple(valor, banda: dict) -> bool:
     return True
 
 
+# Palabras que cualquier laboratorio completo necesita (metadatos, objetivos, entorno,
+# validación, solución de problemas, limpieza, resumen, recursos), sea cual sea su
+# duración. Es el mismo piso que aplica el escritor (LAB_READING_MIN_WORDS).
+_PALABRAS_FIJAS_POR_DEFECTO = 500
+
+
+def palabras_fijas_de_laboratorio() -> int:
+    """``BENCH_LAB_FIXED_WORDS`` (o ``LAB_READING_MIN_WORDS``); 0 desactiva el escalado."""
+    for nombre in ("BENCH_LAB_FIXED_WORDS", "LAB_READING_MIN_WORDS"):
+        valor = os.environ.get(nombre)
+        if valor not in (None, ""):
+            try:
+                return max(0, int(valor))
+            except ValueError:
+                pass
+    return _PALABRAS_FIJAS_POR_DEFECTO
+
+
+def banda_de_lectura(banda: dict, duracion) -> dict:
+    """Banda de palabras/min escalada a la duración del laboratorio.
+
+    Los laboratorios de LPI-010 duran 210–252 minutos, así que su banda no incluye
+    la parte fija que todo laboratorio lleva. El tope pasa a ser
+    ``max_referencia + palabras_fijas / duración``: en 4 horas apenas cambia y en
+    6 minutos admite un laboratorio completo. El mínimo no se toca.
+    """
+    fijas = palabras_fijas_de_laboratorio()
+    if not duracion or "max" not in banda or fijas <= 0:
+        return dict(banda)
+    return {**banda, "max": round(banda["max"] + fijas / float(duracion), 1)}
+
+
 def comparar(metricas: list[dict], referencia: dict) -> dict:
     umbrales = referencia["umbrales"]
     labs = []
     fallos = avisos = 0
     for m in metricas:
         fuera = [k for k, b in umbrales["obligatorias"].items() if not _cumple(m.get(k), b)]
-        orientativas = [k for k, b in umbrales["orientativas"].items() if not _cumple(m.get(k), b)]
+        bandas = dict(umbrales["orientativas"])
+        if "palabras_por_minuto" in bandas:
+            bandas["palabras_por_minuto"] = banda_de_lectura(
+                bandas["palabras_por_minuto"], m.get("duracion_min")
+            )
+        orientativas = [k for k, b in bandas.items() if not _cumple(m.get(k), b)]
         fallos += len(fuera)
         avisos += len(orientativas)
-        labs.append({**m, "fuera_de_banda": fuera, "avisos": orientativas})
+        labs.append({
+            **m,
+            "palabras_por_minuto_max": (bandas.get("palabras_por_minuto") or {}).get("max"),
+            "fuera_de_banda": fuera,
+            "avisos": orientativas,
+        })
     return {
         "referencia": referencia.get("proyecto"),
         "labs": labs,
@@ -180,14 +223,15 @@ def informe_markdown(comparacion: dict) -> str:
     filas = [
         f"# Benchmark contra {comparacion['referencia']}",
         "",
-        "| Lab | Secciones | Marcadores | Dependencias | Salidas IA exactas | Duración | Verif./paso | Palabras/min | Fuera de banda | Avisos |",
+        "| Lab | Secciones | Marcadores | Dependencias | Salidas IA exactas | Duración | Verif./paso | Palabras/min (tope) | Fuera de banda | Avisos |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for l in comparacion["labs"]:
         filas.append(
             f"| {l['lab_id']} | {l['secciones']:.0%} | {l['marcadores']} | {l['dependencias']} | "
             f"{l['salidas_ia_exactas']} | {'sí' if l['duracion_ok'] else 'no'} | {l['verificaciones_por_paso']} | "
-            f"{l['palabras_por_minuto'] if l['palabras_por_minuto'] is not None else '—'} | "
+            f"{l['palabras_por_minuto'] if l['palabras_por_minuto'] is not None else '—'}"
+            f"{' (' + str(l['palabras_por_minuto_max']) + ')' if l.get('palabras_por_minuto_max') else ''} | "
             f"{', '.join(l['fuera_de_banda']) or '—'} | {', '.join(l['avisos']) or '—'} |"
         )
     r = comparacion["resumen"]
