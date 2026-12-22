@@ -32,7 +32,7 @@ from copilot_currency import (
 )
 from manual_context import select_manual_context, flatten_to_text
 from audience_adaptation import adjust_presupuesto, writer_audience_block
-from lab_polish import pulir_laboratorio
+from lab_polish import pulir_laboratorio, quitar_frase_neutra_en_prosa
 from golden_lab_example import build_golden_lab_prompt_section, construir_manifiesto_prompt
 from template_tokens import sanear_markdown
 from referent_check import (
@@ -587,6 +587,8 @@ _H2_CANONICAL_ES = {
     "cleanup": "Limpieza",
     "resumen": "Resumen",
     "summary": "Resumen",
+    "recursos adicionales": "Recursos Adicionales",
+    "additional resources": "Recursos Adicionales",
 }
 
 _H2_CANONICAL_EN = {
@@ -615,6 +617,8 @@ _H2_CANONICAL_EN = {
     "cleanup": "Cleanup",
     "resumen": "Summary",
     "summary": "Summary",
+    "recursos adicionales": "Additional Resources",
+    "additional resources": "Additional Resources",
 }
 
 
@@ -1931,7 +1935,8 @@ H2 titles MUST be these exact Spanish strings — do not use synonyms such as "R
 7. ## Validación y Pruebas
 8. ## Solución de Problemas — **exactly 2** realistic issues (symptoms, cause, fix)
 9. ## Limpieza
-10. ## Resumen (+ optional resources)
+10. ## Resumen
+11. ## Recursos Adicionales — 2–3 enlaces a documentación oficial (por ejemplo Microsoft Learn) que el laboratorio usa; nunca inventes una URL
 """
         if is_spanish
         else
@@ -1949,7 +1954,8 @@ H2 titles MUST be these exact English strings:
 7. ## Validation & Testing
 8. ## Troubleshooting — **exactly 2** realistic issues (symptoms, cause, fix)
 9. ## Cleanup
-10. ## Summary (+ optional resources)
+10. ## Summary
+11. ## Additional Resources — 2–3 links to official documentation (for example Microsoft Learn) the lab uses; never invent a URL
 """
     )
 
@@ -3162,6 +3168,7 @@ def lambda_handler(event, context):
                             es_demo=is_demo,
                             en_espanol=course_language.startswith('es'),
                             practicas=practicas_ids,
+                            texto_temario=outline_reference_text,
                         )
 
                         hallazgos_evidencia = hallazgos_validacion_no_medible(verified_guide)
@@ -3589,6 +3596,7 @@ def lambda_handler(event, context):
                             es_demo=is_demo,
                             en_espanol=course_language.startswith('es'),
                             practicas=practicas_ids,
+                            texto_temario=outline_reference_text,
                         )
                         if (_pulido.get("cola") or {}).get("resumen_completado") or (
                             _pulido.get("cola") or {}
@@ -3693,6 +3701,7 @@ def lambda_handler(event, context):
                     plan=master_plan,
                     labs={lab_id: labs_markdown[lab_id]},
                 )
+                saneado, _neutras = quitar_frase_neutra_en_prosa(saneado)
                 labs_markdown[lab_id] = saneado
                 tokens_rellenos += int(resumen_tokens.get("filled") or 0)
                 tokens_neutralizados.extend(resumen_tokens.get("placeholders") or [])

@@ -322,6 +322,43 @@ def _parrafos_con_cercas_enteras(cuerpo: str) -> list:
     return partes
 
 
+_VERIFICACION_RE = re.compile(
+    r"^\*\*(?:verificaci[oó]n|verification|salida esperada|resultado esperado|expected output)",
+    re.IGNORECASE,
+)
+
+
+def _seccion_por_parte(partes: list) -> list:
+    """Index of the H2 section each paragraph belongs to (-1 before the first H2)."""
+    seccion = -1
+    secciones = []
+    for parte in partes:
+        for linea in parte.split("\n"):
+            if re.match(r"^#{1,2}\s+\S", linea.strip()):
+                seccion += 1
+        secciones.append(seccion)
+    return secciones
+
+
+def _es_contenido(trozo: str) -> bool:
+    return bool(trozo) and not trozo.startswith("#")
+
+
+def _ultimo_de_su_seccion(partes: list, secciones: list, indice: int) -> bool:
+    """True if no other content paragraph shares this paragraph's H2 section.
+
+    ``READING_TRIM_KEEP_SECTIONS=0`` restores the old trim, which emptied
+    Troubleshooting and Cleanup before anything else.
+    """
+    if os.environ.get("READING_TRIM_KEEP_SECTIONS", "1") == "0":
+        return False
+    propia = secciones[indice]
+    for otro, parte in enumerate(partes):
+        if otro != indice and secciones[otro] == propia and _es_contenido(parte.strip()):
+            return False
+    return True
+
+
 def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
     partes = _parrafos_con_cercas_enteras(cuerpo)
     def cuenta(items: list[str]) -> int:
@@ -330,13 +367,16 @@ def _recortar_prosa(cuerpo: str, max_palabras: int) -> str:
     while len(partes) > 2 and cuenta(partes) > max_palabras:
         eliminado = False
         protegidos = _indices_de_cierre_protegidos(partes)
+        secciones = _seccion_por_parte(partes)
         for indice in range(len(partes) - 1, 0, -1):
             if indice in protegidos:
                 continue
             trozo = partes[indice].strip()
             if not trozo or trozo.startswith("#") or trozo.startswith("```"):
                 continue
-            if re.match(r"\d+\.", trozo):
+            if re.match(r"\d+\.", trozo) or _VERIFICACION_RE.match(trozo):
+                continue
+            if _ultimo_de_su_seccion(partes, secciones, indice):
                 continue
             del partes[indice]
             eliminado = True

@@ -4,6 +4,7 @@ Every pass is a deterministic text change that never blocks generation.
 
 * ``LAB_TAIL_FIX=0`` leaves empty trailing headings alone.
 * ``PRACTICE_NO_DEMO=0`` leaves "demostracion" and "Demo" wording in a practice.
+* ``LAB_RESOURCES_SECTION=0`` does not add the ``## Recursos Adicionales`` section.
 """
 from __future__ import annotations
 
@@ -283,19 +284,173 @@ def corregir_referencias_a_practicas(markdown: str, practicas: Iterable[str]) ->
     return _REFERENCIA_RE.sub(cambiar, texto), cambios
 
 
+# --- Neutral token phrase in prose ----------------------------------------------
+
+_FRASE_NEUTRA = "Verificar con el instructor / Verify with the instructor"
+_NEUTRO_AL_FINAL_RE = re.compile(
+    r"[ \t]*[\(\[]?" + re.escape(_FRASE_NEUTRA) + r"[\)\]]?(?=[ \t]*[.;:]?[ \t]*$)"
+)
+
+
+def quitar_frase_neutra_en_prosa(markdown: str) -> tuple:
+    """Drop the bilingual neutral phrase when it ends a prose line.
+
+    The token pass writes "Verificar con el instructor / Verify with the
+    instructor" for any blank it cannot fill. Alone on a line or in a table
+    cell it still says something; glued to the end of a sentence it reads as
+    a stray fragment. ``LAB_NEUTRAL_IN_PROSE=1`` keeps it. Returns
+    ``(texto, cambios)``.
+    """
+    texto = markdown or ""
+    if os.environ.get("LAB_NEUTRAL_IN_PROSE", "0") == "1" or _FRASE_NEUTRA not in texto:
+        return texto, 0
+    salida = []
+    cambios = 0
+    en_valla = False
+    for linea in texto.split("\n"):
+        if _es_valla(linea):
+            en_valla = not en_valla
+        limpia = linea.strip()
+        if (
+            not en_valla
+            and _FRASE_NEUTRA in linea
+            and not limpia.startswith("|")
+            and limpia.lstrip("-*> ").strip(" .") != _FRASE_NEUTRA
+        ):
+            nueva = _NEUTRO_AL_FINAL_RE.sub("", linea).rstrip()
+            if nueva != linea.rstrip():
+                nueva = nueva.rstrip(" ,;:")
+                if nueva and nueva[-1] not in ".!?)»”":
+                    nueva += "."
+                cambios += 1
+                linea = nueva
+        salida.append(linea)
+    return "\n".join(salida), cambios
+
+
+# --- Additional resources -----------------------------------------------------
+
+_MAX_RECURSOS = 3
+_ENLACE_MD_RE = re.compile(r"\[([^\]\n]{2,160})\]\((https?://[^)\s]+)\)")
+_URL_RE = re.compile(r"https?://[^\s)\]>»\"'`,;]+")
+_HOST_DOC_RE = re.compile(
+    r"^https?://(?:[\w-]+\.)*(?:learn\.microsoft\.com|support\.microsoft\.com|"
+    r"adoption\.microsoft\.com|docs\.[\w.-]+|developer\.[\w.-]+|[\w-]+\.readthedocs\.io|"
+    r"[\w.-]+/docs?/)",
+    re.IGNORECASE,
+)
+
+
+def _es_enlace_de_documentacion(url: str) -> bool:
+    return bool(_HOST_DOC_RE.match(url or "")) or "/docs/" in (url or "").lower()
+
+
+def _limpiar_url(url: str) -> str:
+    return (url or "").rstrip(".:")
+
+
+def _titulo_de_url(url: str) -> str:
+    ruta = re.sub(r"^https?://", "", url).split("?")[0].split("#")[0].rstrip("/")
+    partes = [p for p in ruta.split("/") if p and not re.fullmatch(r"[a-z]{2}-[a-z]{2}", p)]
+    ultimo = partes[-1] if len(partes) > 1 else partes[0] if partes else url
+    return re.sub(r"[-_]+", " ", ultimo).strip().capitalize() or url
+
+
+def _enlaces_del_texto(texto: str) -> list:
+    """(title, url) of documentation links the text already cites, in order."""
+    vistos = []
+    for titulo, url in _ENLACE_MD_RE.findall(texto or ""):
+        vistos.append((titulo.strip(), _limpiar_url(url)))
+    sin_md = _ENLACE_MD_RE.sub(" ", texto or "")
+    for url in _URL_RE.findall(sin_md):
+        url = _limpiar_url(url)
+        vistos.append((_titulo_de_url(url), url))
+    return [(t, u) for t, u in vistos if _es_enlace_de_documentacion(u)]
+
+
+def _enlaces_del_catalogo(texto: str) -> list:
+    """Official doc pages of the Copilot catalog features the lab names."""
+    try:
+        from copilot_currency import cargar_catalogo
+        features = (cargar_catalogo() or {}).get("features") or []
+    except Exception:
+        return []
+    plegado = (texto or "").casefold()
+    salida = []
+    for feature in features:
+        url = feature.get("doc_url") or ""
+        if not url or feature.get("status") not in (None, "available", "preview"):
+            continue
+        nombres = [feature.get("canonical_name") or ""] + list(feature.get("aliases") or [])
+        if any(n and n.casefold() in plegado for n in nombres):
+            salida.append((feature.get("doc_title") or feature.get("canonical_name") or url, url))
+    return salida
+
+
+def asegurar_recursos_adicionales(
+    markdown: str, en_espanol: bool = True, texto_temario: str = ""
+) -> tuple:
+    """Make sure the guide ends with ``## Recursos Adicionales`` (LPI-010 section 11).
+
+    A resources heading at another level is promoted to H2. Otherwise up to three
+    documentation links are listed: links the lab already cites first, then the
+    official pages of the Copilot features it names, then links in the syllabus.
+    No link is invented: with no source, nothing is added. Returns
+    ``(texto, info)``.
+    """
+    texto = markdown or ""
+    info = {"accion": None, "enlaces": 0}
+    if os.environ.get("LAB_RESOURCES_SECTION", "1") == "0" or not texto.strip():
+        return texto, info
+    lineas = texto.split("\n")
+    for indice, nivel, titulo in _encabezados(lineas):
+        if _clave(titulo) in ("recursos adicionales", "additional resources"):
+            if nivel == 2:
+                return texto, info
+            lineas[indice] = "## " + ("Recursos Adicionales" if en_espanol else "Additional Resources")
+            info["accion"] = "promovido"
+            return "\n".join(lineas), info
+    candidatos = (
+        _enlaces_del_texto(texto)
+        + _enlaces_del_catalogo(texto)
+        + _enlaces_del_texto(texto_temario)
+    )
+    elegidos = []
+    vistos = set()
+    for titulo, url in candidatos:
+        clave = url.rstrip("/").lower()
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        elegidos.append((titulo, url))
+        if len(elegidos) >= _MAX_RECURSOS:
+            break
+    if not elegidos:
+        return texto, info
+    encabezado = "## Recursos Adicionales" if en_espanol else "## Additional Resources"
+    cuerpo = "\n".join(f"- [{t}]({u})" for t, u in elegidos)
+    nuevo = texto.rstrip() + "\n\n" + encabezado + "\n\n" + cuerpo + "\n"
+    info.update(accion="agregado", enlaces=len(elegidos))
+    return nuevo, info
+
+
 def pulir_laboratorio(
     markdown: str,
     es_demo: bool,
     en_espanol: bool = True,
     practicas: Optional[Iterable[str]] = None,
+    texto_temario: str = "",
 ) -> tuple:
-    """Run the three passes in order. Returns ``(texto, informe)``; never raises."""
-    informe = {"cola": {}, "practica_cambios": 0, "referencias": 0}
+    """Run the polish passes in order. Returns ``(texto, informe)``; never raises."""
+    informe = {"cola": {}, "practica_cambios": 0, "referencias": 0, "recursos": {}}
     texto = markdown or ""
     try:
         texto, informe["practica_cambios"] = normalizar_practica(texto, es_demo=es_demo)
         texto, informe["referencias"] = corregir_referencias_a_practicas(texto, practicas or [])
         texto, informe["cola"] = completar_cola_vacia(texto, en_espanol=en_espanol, es_demo=es_demo)
+        texto, informe["recursos"] = asegurar_recursos_adicionales(
+            texto, en_espanol=en_espanol, texto_temario=texto_temario
+        )
     except Exception as exc:  # pragma: no cover - a polish error must not stop a lab
         informe["error"] = str(exc)
         return markdown or "", informe
