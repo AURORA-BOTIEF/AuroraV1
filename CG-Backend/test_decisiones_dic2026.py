@@ -127,7 +127,8 @@ def test_demo_sin_teoria_ni_anclas_rotas():
     s = slides[0]
     assert s["layout"] == "lab-intro" and s["activity_kind"] == "demo"
     items = [i for b in s["content_blocks"] for i in b["items"]]
-    assert "Acceso a Agent Builder" in items and "Fuentes de conocimiento" in items
+    assert "**Acceso a Agent Builder:** La pestaña Crear agente" in items
+    assert any(i.startswith("**Fuentes de conocimiento:**") for i in items)
     enlaces = [i for i in items if "github.com" in i]
     assert enlaces and all("#" not in e for e in enlaces), enlaces
     assert ppt_quality.is_fixed_slide(s)

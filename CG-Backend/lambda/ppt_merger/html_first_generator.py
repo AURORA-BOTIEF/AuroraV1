@@ -1001,8 +1001,9 @@ def _extract_duration_minutes(lab_data: Dict, content: str) -> Optional[int]:
         return int(structured_duration.strip())
 
     patterns = [
-        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)\s*[:\-]?\s*(\d{1,3})\s*(?:min|mins|minuto|minutos|minutes?)',
-        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)\s*[:\-]?\s*(\d{1,2})\s*(?:hora|horas|hour|hours)(?:\s*(\d{1,2})\s*(?:min|minutos|minutes?))?'
+        # "**Duración estimada:** 4 minutos" puts the bold marks between label and number.
+        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)[\s:*_\-–]*(\d{1,3})\s*(?:min|mins|minuto|minutos|minutes?)',
+        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)[\s:*_\-–]*(\d{1,2})\s*(?:hora|horas|hour|hours)(?:\s*(\d{1,2})\s*(?:min|minutos|minutes?))?'
     ]
 
     for idx, pattern in enumerate(patterns):

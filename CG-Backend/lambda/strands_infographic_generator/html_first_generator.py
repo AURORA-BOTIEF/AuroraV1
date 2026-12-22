@@ -1082,8 +1082,9 @@ def _extract_duration_minutes(lab_data: Dict, content: str) -> Optional[int]:
         return int(structured_duration.strip())
 
     patterns = [
-        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)\s*[:\-]?\s*(\d{1,3})\s*(?:min|mins|minuto|minutos|minutes?)',
-        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)\s*[:\-]?\s*(\d{1,2})\s*(?:hora|horas|hour|hours)(?:\s*(\d{1,2})\s*(?:min|minutos|minutes?))?'
+        # "**Duración estimada:** 4 minutos" puts the bold marks between label and number.
+        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)[\s:*_\-–]*(\d{1,3})\s*(?:min|mins|minuto|minutos|minutes?)',
+        r'(?:duraci[oó]n(?:\s+estimada)?|tiempo(?:\s+estimado)?|estimated\s+time|duration)[\s:*_\-–]*(\d{1,2})\s*(?:hora|horas|hour|hours)(?:\s*(\d{1,2})\s*(?:min|minutos|minutes?))?'
     ]
 
     for idx, pattern in enumerate(patterns):
@@ -2497,6 +2498,28 @@ def _demo_matches_guide(lesson_title: str, guide: Dict) -> bool:
     return bool(a and b and (a in b or b in a))
 
 
+def _table_rows_as_items(section_text: str, max_len: int = 200) -> List[str]:
+    """Rows of the first markdown table as "**first cell:** second cell" items.
+
+    The first column alone ("Sin costo adicional", "De plantilla", "Premium") said
+    nothing about what the instructor shows; the second column does.
+    """
+    items: List[str] = []
+    rows = [ln.strip() for ln in (section_text or '').splitlines() if ln.strip().startswith('|')]
+    for i, row in enumerate(rows):
+        parts = [c.strip() for c in row.strip('|').split('|')]
+        if i == 0 or not parts or re.fullmatch(r':?-{2,}:?', parts[0] or ''):
+            continue
+        if not parts[0]:
+            continue
+        detail = parts[1] if len(parts) > 1 else ''
+        item = f"**{parts[0].strip('* ')}:** {detail}" if detail else parts[0]
+        if len(item) > max_len:
+            item = item[:max_len].rsplit(' ', 1)[0].rstrip(',;:') + '…'
+        items.append(item)
+    return items
+
+
 def _first_table_column(section_text: str) -> List[str]:
     """First-column cells of the first markdown table in a section (header excluded)."""
     cells: List[str] = []
@@ -2529,11 +2552,11 @@ def create_demo_slides_from_content(lesson: Dict, is_spanish: bool, slide_counte
     concepts_section = _extract_markdown_section(
         content, ['conceptos demostrados', 'concepts demonstrated', 'qué se demuestra', 'what is demonstrated'],
         min_heading_level=2)
-    shown = _first_table_column(concepts_section) or _section_to_bullets(concepts_section)
+    shown = _table_rows_as_items(concepts_section) or _section_to_bullets(concepts_section)
     if not shown:
         summary = _extract_markdown_section(
             content, ['resumen de la demostración', 'resumen de la demostracion', 'demo summary', 'demonstration summary'])
-        shown = _first_table_column(summary) or [b for b in _section_to_bullets(summary) if len(b) < 220]
+        shown = _table_rows_as_items(summary) or [b for b in _section_to_bullets(summary) if len(b) < 220]
     shown = [re.sub(r'\s+', ' ', x).strip() for x in shown if x and x.strip()][:5]
 
     blocks: List[Dict] = []
@@ -4594,6 +4617,13 @@ def generate_complete_course(
 
             if best_guide is None and is_demo_lesson(lesson):
                 # Demo sin sección propia en la guía: solo la información de la actividad.
+                # La duración sale del temario; el texto del libro no siempre la trae
+                # en un formato legible ("En **dos minutos**").
+                if lesson.get('duration_minutes') is None:
+                    _dur = _find_outline_lesson_duration_minutes(
+                        lesson, book_data.get('outline_modules') or [])
+                    if _dur:
+                        lesson['duration_minutes'] = _dur
                 lab_slides = create_demo_slides_from_content(lesson, is_spanish, slide_counter)
             else:
                 lab_slides = create_lab_slides_from_content(lesson, is_spanish, slide_counter)

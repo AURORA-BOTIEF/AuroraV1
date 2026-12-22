@@ -105,6 +105,25 @@ def _limpiar(texto: Any) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+_URL_EN_TITULO_RE = re.compile(
+    r"\s*(?:\b(?:en|in|at|desde|from|via)\s+)?https?://[^\s,;)]+",
+    re.IGNORECASE,
+)
+
+
+def _titulo_sin_urls(texto: Any) -> str:
+    """A title never shows a raw URL.
+
+    "…uso de Copilot en https://m365.cloud.microsoft/, Copilot en Outlook…" comes
+    from the syllabus wording; the header keeps "…uso de Copilot, Copilot en Outlook…".
+    """
+    t = re.sub(r"\[([^\]\n]+)\]\(\s*https?://[^)]*\)", r"\1", _limpiar(texto))
+    t = _URL_EN_TITULO_RE.sub("", t)
+    t = re.sub(r"\s+([,.;:])", r"\1", t)
+    t = re.sub(r",\s*,", ",", t)
+    return re.sub(r"\s{2,}", " ", t).strip(" ,;:")
+
+
 def _segmentos(texto: str) -> List[Tuple[str, bool, Optional[str]]]:
     """Divide en (texto, negrita, url) a partir de **negrita** y URLs."""
     salida: List[Tuple[str, bool, Optional[str]]] = []
@@ -119,12 +138,20 @@ def _segmentos(texto: str) -> List[Tuple[str, bool, Optional[str]]]:
     return [s for s in salida if s[0]]
 
 
+# "[texto](url)" se dibuja como el texto con el enlace, nunca con los corchetes.
+_ENLACE_O_URL_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)|https?://[^\s)\]>]+")
+
+
 def _con_urls(texto: str, negrita: bool) -> List[Tuple[str, bool, Optional[str]]]:
     out: List[Tuple[str, bool, Optional[str]]] = []
     pos = 0
-    for m in _URL_RE.finditer(texto):
+    for m in _ENLACE_O_URL_RE.finditer(texto):
         if m.start() > pos:
             out.append((texto[pos:m.start()], negrita, None))
+        if m.group(1):
+            out.append((m.group(1).strip(), negrita, m.group(2)))
+            pos = m.end()
+            continue
         url = m.group(0).rstrip(".,;:")
         out.append((url, negrita, url))
         pos = m.start() + len(url)
@@ -397,10 +424,10 @@ class DirectDeckBuilder:
         """Antetítulo turquesa + título + subrayado ámbar. Devuelve dónde empieza el cuerpo."""
         y = 0.42
         if antetitulo:
-            _texto(slide, MARGEN, y, ANCHO - 2 * MARGEN, 0.3, _recortar(antetitulo, 100).upper(), pt=11,
+            _texto(slide, MARGEN, y, ANCHO - 2 * MARGEN, 0.3, _recortar(_titulo_sin_urls(antetitulo), 100).upper(), pt=11,
                    color=MARCA["turquesa"], negrita=True, ajustar=False)
             y += 0.3
-        titulo = _limpiar(titulo)
+        titulo = _titulo_sin_urls(titulo)
         pt = 30 if len(titulo) <= 60 else 26 if len(titulo) <= 95 else 22
         alto = 0.62 * _lineas_estimadas(titulo, pt, ANCHO - 2 * MARGEN) * pt / 30
         _texto(slide, MARGEN, y, ANCHO - 2 * MARGEN, max(0.6, alto), titulo, pt=pt,
@@ -675,7 +702,7 @@ class DirectDeckBuilder:
     def practica(self, s: Dict[str, Any]) -> None:
         demo = str(s.get("activity_kind") or "").lower() == "demo"
         slide = self._nueva()
-        titulo = _limpiar(s.get("title"))
+        titulo = _titulo_sin_urls(s.get("title"))
         if demo:  # la etiqueta ya dice DEMOSTRACIÓN: fuera el "6: Demo:" del título
             titulo = re.sub(r"^\s*(?:\d+(?:\.\d+)*\s*[:.]\s*)?(?:demo|demostraci[oó]n)\s*:\s*", "",
                             titulo, flags=re.I) or titulo
