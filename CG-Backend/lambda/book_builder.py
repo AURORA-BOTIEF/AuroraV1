@@ -689,6 +689,7 @@ def normalize_lesson_title(title, lesson_num):
         r'^Lesson\s+\d+:\s*',        # Lesson 1:
         r'^Lección\s+\d+\.\d+:\s*',  # Lección 1.6:
         r'^Lección\s+\d+:\s*',       # Lección 1:
+        r'^\d+\.\d+\s*[:\-–]\s*',      # 1.1: (the book adds its own number)
     ]
     
     cleaned_title = title
@@ -784,7 +785,11 @@ def strip_primary_lesson_heading(content: str) -> str:
 
 def generate_module_intro(module_num: int, module_title: str, module_lessons: list, is_spanish: bool) -> str:
     """Generate contextual introduction section (internal lesson 0) for each module."""
-    lesson_titles = [lesson.get('title', '').strip() for lesson in module_lessons if lesson.get('title')]
+    lesson_titles = [
+        (f"{module_num}.{lesson.get('lesson_number')}: " if str(lesson.get('lesson_number') or '').isdigit() else '')
+        + normalize_lesson_title(lesson.get('title', '').strip(), lesson.get('lesson_number'))
+        for lesson in module_lessons if lesson.get('title')
+    ]
     lesson_preview = "\n".join([f"- {title}" for title in lesson_titles]) if lesson_titles else "- (Sin lecciones definidas)"
 
     module_topics = extract_module_key_topics(module_lessons, is_spanish=is_spanish, max_items=6)
@@ -1107,12 +1112,19 @@ def extract_module_key_topics(module_lessons: list, is_spanish: bool, max_items:
         'recursos adicionales', 'referencias bibliográficas', 'bibliografía', 'metadatos', 'validación y pruebas', 'solución de problemas',
         'visión general del concepto', 'detalles técnicos', 'aplicación práctica',
         'información general', 'temas principales del capítulo', 'lecciones incluidas',
+        # Secciones fijas de una lección de demostración: estructura, no temas.
+        'referencia a la demostración del instructor', 'resumen de la demostración',
+        'resultado esperado', 'resultados esperados', 'conceptos demostrados', 'referencias',
+        'limpieza', 'objetivos del capítulo', 'mapa de contenidos',
     }
     stop_words_en = {
         'learning objectives', 'introduction', 'summary', 'key takeaways', "what's next",
         'additional resources', 'bibliographic references', 'bibliography', 'metadata', 'validation & testing', 'troubleshooting',
         'concept overview', 'technical details', 'practical application',
         'general information', 'main chapter topics', 'included lessons',
+        'instructor demo reference', 'instructor demonstration reference', 'demo summary',
+        'demonstration summary', 'expected result', 'expected results', 'concepts demonstrated',
+        'references', 'cleanup', 'chapter objectives', 'content map',
     }
     stop_words = stop_words_es if is_spanish else stop_words_en
 
@@ -1140,19 +1152,44 @@ def extract_module_key_topics(module_lessons: list, is_spanish: bool, max_items:
     return topics
 
 
+_OBJETIVOS_RE = re.compile(r'^#{2,4}\s+(?:objetivos|learning objectives|objectives)\b', re.IGNORECASE)
+_SOLO_ENLACE_RE = re.compile(r'^\s*(?:\[[^\]]*\]\(\s*https?://[^)]*\)|https?://\S+)\s*\.?\s*$')
+
+
+def _bullet_de_objetivo_valido(bullet: str) -> bool:
+    """A chapter objective is a sentence, not a reference link or a bare URL."""
+    if not (8 <= len(bullet) <= 160):
+        return False
+    if _SOLO_ENLACE_RE.match(bullet) or re.search(r'\]\(\s*https?://', bullet):
+        return False
+    return True
+
+
 def extract_module_objectives(module_lessons: list, max_items: int = 4) -> list:
-    """Extract objective bullets from module lessons."""
-    objectives = []
+    """Objective bullets of the module's lessons.
+
+    Bullets under an "Objetivos" / "Learning Objectives" heading come first; any
+    other bullet is only a fallback. Reference links are never objectives (a
+    chapter slide used to show "[Microsoft Learn: …](https://…)" as one).
+    """
+    en_objetivos: list = []
+    otros: list = []
     for lesson in module_lessons:
         content = lesson.get('content', '')
+        dentro = False
         for line in content.splitlines():
+            if re.match(r'^#{1,6}\s', line.strip()):
+                dentro = bool(_OBJETIVOS_RE.match(line.strip()))
+                continue
             if re.match(r'^\s*[-*]\s+.+', line):
                 bullet = re.sub(r'^\s*[-*]\s+', '', line).strip()
-                if 8 <= len(bullet) <= 160 and bullet not in objectives:
-                    objectives.append(bullet)
-                if len(objectives) >= max_items:
-                    return objectives
-    return objectives
+                if not _bullet_de_objetivo_valido(bullet):
+                    continue
+                destino = en_objetivos if dentro else otros
+                if bullet not in destino:
+                    destino.append(bullet)
+    elegidos = en_objetivos or otros
+    return elegidos[:max_items]
 
 
 def _definicion_por_encabezado(contenido: str, titulo: str) -> str:
@@ -1447,8 +1484,48 @@ def is_valid_glossary_definition(definition: str, is_spanish: bool) -> bool:
     generic = generic_es if is_spanish else generic_en
     if any(g in d for g in generic):
         return False
+    # Una nota de uso («para una tarea recurrente…», «for a task that…») no define
+    # nada: el glosario del deck mostraba esos fragmentos como definiciones.
+    if _INICIO_DE_NOTA_RE.match(definition):
+        return False
+    # Cortada a media frase por el tope de longitud («…de la org»).
+    if len(definition) >= 200 and not re.search(r'[.!?…)»"]\s*$', definition):
+        return False
     # Filas de tabla coladas: « | Tipo | Descripción | Acceso |…» no es una definición.
     return " | " not in definition
+
+
+_INICIO_DE_NOTA_RE = re.compile(
+    r"^(?:para|por|cuando|en|con|de|del|a|al|si|que|y|o|for|to|when|in|with|of|if|and|or|by)\s",
+)
+
+
+_NOTA_DE_USO_RE = re.compile(r"^(para|for)\s+", re.IGNORECASE)
+
+
+def _definicion_de_nota(texto: str, is_spanish: bool) -> str:
+    """Inline "**Término:** …" text as a definition: its first sentence only.
+
+    A usage note ("para una tarea recurrente que…") becomes "Se usa para una
+    tarea recurrente que…"; the narration that follows it ("El instructor
+    contrasta…") is not part of the definition.
+    """
+    t = re.sub(r'^[\s*_]+', '', re.sub(r'\s+', ' ', texto or '')).strip()
+    fin = re.search(r'[.!?](?=\s|$)', t)
+    if fin:
+        t = t[:fin.end()]
+    if _NOTA_DE_USO_RE.match(t):
+        t = ("Se usa " if is_spanish else "Used ") + t[0].lower() + t[1:]
+    return _primera_frase_completa(t)
+
+
+def _primera_frase_completa(texto: str, tope: int = 260) -> str:
+    """The text up to the last full sentence that fits in ``tope`` characters."""
+    t = re.sub(r'\s+', ' ', (texto or '')).strip()
+    if len(t) <= tope:
+        return t
+    corte = max(t.rfind('. ', 0, tope), t.rfind('? ', 0, tope), t.rfind('! ', 0, tope))
+    return t[:corte + 1] if corte >= 20 else ""
 
 
 def extract_definition_after_heading(lines: list, heading_idx: int) -> str:
@@ -1562,13 +1639,15 @@ def infer_definition_from_content(term: str, content: str, is_spanish: bool) -> 
     if content:
         # Prefer explicit inline definitions first.
         inline_patterns = [
-            rf'\*\*{re.escape(term)}\*\*\s*:\s*([^\n]{{20,260}})',
-            rf'\b{re.escape(term)}\b\s*:\s*([^\n]{{20,260}})',
+            rf'\*\*{re.escape(term)}\*\*\s*:\s*([^\n]{{20,}})',
+            # «**Término:** definición»: los dos puntos van dentro de la negrita.
+            rf'\*\*{re.escape(term)}\s*:\s*\*\*\s*([^\n]{{20,}})',
+            rf'\b{re.escape(term)}\b\s*:\s*(?!\*)([^\n]{{20,}})',
         ]
         for pattern in inline_patterns:
             match = re.search(pattern, content, flags=re.IGNORECASE)
             if match:
-                candidate = clean_glossary_definition(match.group(1))
+                candidate = clean_glossary_definition(_definicion_de_nota(match.group(1), is_spanish))
                 if is_valid_glossary_definition(candidate, is_spanish=is_spanish):
                     return candidate
 
@@ -1601,22 +1680,19 @@ def infer_definition_from_content(term: str, content: str, is_spanish: bool) -> 
 
 
 def generate_default_glossary_lines(is_spanish: bool) -> list:
-    """Default glossary entries when extraction has low confidence."""
+    """Neutral note when no term has a trustworthy definition.
+
+    It used to list Docker terms (Contenedor, Imagen, Volumen…) for every course,
+    so a Copilot course with no extractable terms got a Docker glossary.
+    """
     if is_spanish:
         return [
-            "- **Contenedor**: Unidad ligera y portátil que empaqueta aplicación y dependencias para ejecutarse de forma consistente.",
-            "- **Imagen**: Plantilla inmutable que define el sistema de archivos y configuración base de un contenedor.",
-            "- **Volumen**: Mecanismo de persistencia para almacenar datos fuera del ciclo de vida del contenedor.",
-            "- **Red de contenedores**: Configuración que permite comunicación segura entre contenedores y servicios.",
-            "- **Dockerfile**: Archivo de instrucciones para construir imágenes de forma reproducible."
+            "- Las lecciones de este curso no definen términos propios. "
+            "Consulta las referencias bibliográficas de cada capítulo."
         ]
-
     return [
-        "- **Container**: Lightweight portable unit that packages an application and its dependencies for consistent execution.",
-        "- **Image**: Immutable template that defines the filesystem and baseline configuration for a container.",
-        "- **Volume**: Persistence mechanism used to store data outside the container lifecycle.",
-        "- **Container network**: Configuration that enables secure communication between containers and services.",
-        "- **Dockerfile**: Instruction file used to build images reproducibly."
+        "- The lessons of this course define no terms of their own. "
+        "See the bibliographic references of each chapter."
     ]
 
 
