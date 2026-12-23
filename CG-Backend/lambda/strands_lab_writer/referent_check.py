@@ -4561,9 +4561,30 @@ _SUJETO_IA = r"(?:copilot|chatgpt|gemini|claude|el asistente|la ia|el modelo|the
 
 _EXACTO_RE = re.compile(
     r"(?i)\b(?:respuesta|salida|resultado|texto generado|output|response|answer)\b"
-    r"[^.\n]{0,70}?\b(?:exact\w*|id[ée]ntic\w*|literal\w*|verbatim|palabra por palabra|"
+    r"[^.\n]{0,70}?\b(?P<exacto>exact\w*|id[ée]ntic\w*|literal\w*|verbatim|palabra por palabra|"
     r"word for word|textual\w*|car[áa]cter por car[áa]cter|igual a la (?:del|de la) gu[íi]a)"
 )
+
+# «la respuesta de Investigador con el prompt exacto», «the response to the exact
+# prompt»: lo exacto es la entrada que escribe el alumno, no la salida de la IA.
+_ENTRADA_IA = (
+    r"(?:prompts?|instrucci[oó]n\w*|solicitud\w*|consultas?|comandos?|preguntas?|petici[oó]n\w*|"
+    r"enunciados?|requests?|quer(?:y|ies)|commands?|instructions?|questions?|wording|inputs?)"
+)
+_ENTRADA_ANTES_RE = re.compile(r"(?i)\b" + _ENTRADA_IA + r"\s*$")
+_ENTRADA_DESPUES_RE = re.compile(r"(?i)^\s*" + _ENTRADA_IA + r"\b")
+
+
+def _exacto_califica_la_entrada(texto: str, m) -> bool:
+    """True when the exact word belongs to the prompt, not to the AI's answer.
+
+    ``B11_EXACT_INPUT_OK=0`` turns this off.
+    """
+    if os.environ.get("B11_EXACT_INPUT_OK", "1") == "0" or "exacto" not in (m.re.groupindex or {}):
+        return False
+    ini, fin = m.span("exacto")
+    return bool(_ENTRADA_ANTES_RE.search(texto[max(0, ini - 40):ini])
+                or _ENTRADA_DESPUES_RE.match(texto[fin:fin + 40]))
 
 _RESPONDERA_RE = re.compile(
     r"(?i)\b" + _SUJETO_IA + r"\b[^.\n]{0,50}?\b(?:responder[áa]|devolver[áa]|mostrar[áa]|"
@@ -4600,6 +4621,8 @@ def salidas_exactas_de_ia(laboratorio_md: str) -> list:
             inicio_frase = max(sin_codigo.rfind(".", 0, m.start()), sin_codigo.rfind("\n", 0, m.start())) + 1
             previo = sin_codigo[inicio_frase:m.end()]
             if _NEGACION_EXACTO_RE.search(previo):
+                continue
+            if _exacto_califica_la_entrada(sin_codigo, m):
                 continue
             hallazgos.append({"valor": m.group(0).strip(), "inicio": m.start(), "confianza": "alta"})
     lineas = texto.splitlines()

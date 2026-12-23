@@ -76,6 +76,25 @@ def test_salida_esperada_con_bloque_es_de_baja():
     ]
 
 
+def test_exacto_del_prompt_no_es_salida_exacta():
+    """Rerun 23/12: «Preparar la respuesta de Investigador con el prompt exacto»
+    retuvo un laboratorio correcto; lo exacto es la entrada, no la salida."""
+    for frase in (
+        "- Preparar la respuesta de Investigador con el prompt exacto y una referencia revisada.\n",
+        "Proyecte el resultado obtenido con la instrucción exacta del paso 2.\n",
+        "Keep a backup of the response to the exact prompt.\n",
+    ):
+        assert salidas_exactas_de_ia(frase) == [], frase
+    # La salida sigue siendo exacta aunque luego aparezca un prompt.
+    altas = salidas_exactas_de_ia("La respuesta debe ser exacta a la del prompt de la guía.\n")
+    assert [h["confianza"] for h in altas] == ["alta"]
+    os.environ["B11_EXACT_INPUT_OK"] = "0"
+    try:
+        assert salidas_exactas_de_ia("Preparar la respuesta de Investigador con el prompt exacto.\n")
+    finally:
+        del os.environ["B11_EXACT_INPUT_OK"]
+
+
 def test_solo_audita_laboratorios_con_asistente():
     shell = "### Paso 1\nLa salida debe ser exactamente `3`.\n```bash\nwc -l f\n```\n"
     assert not [
