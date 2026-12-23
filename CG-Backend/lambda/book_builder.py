@@ -1488,6 +1488,9 @@ def is_valid_glossary_definition(definition: str, is_spanish: bool) -> bool:
     # nada: el glosario del deck mostraba esos fragmentos como definiciones.
     if _INICIO_DE_NOTA_RE.match(definition):
         return False
+    # Un prompt de ejemplo entre comillas («Para la reunión…») no es una definición.
+    if definition[:1] in '«"“\'':
+        return False
     # Cortada a media frase por el tope de longitud («…de la org»).
     if len(definition) >= 200 and not re.search(r'[.!?…)»"]\s*$', definition):
         return False
@@ -1496,7 +1499,8 @@ def is_valid_glossary_definition(definition: str, is_spanish: bool) -> bool:
 
 
 _INICIO_DE_NOTA_RE = re.compile(
-    r"^(?:para|por|cuando|en|con|de|del|a|al|si|que|y|o|for|to|when|in|with|of|if|and|or|by)\s",
+    r"^(?:para|por|cuando|en|con|de|del|a|al|si|que|y|o|como|sobre|seg[uú]n|mediante|sin|entre|"
+    r"for|to|when|in|with|of|if|and|or|by|as|on|about|like|via)\s",
 )
 
 
@@ -1638,11 +1642,16 @@ def infer_definition_from_content(term: str, content: str, is_spanish: bool) -> 
     """Infer a concise definition from the first sentence that mentions the term."""
     if content:
         # Prefer explicit inline definitions first.
+        # Solo una etiqueta al inicio de línea o de viñeta define el término: un
+        # «**exactamente tres viñetas**: una sobre…» a media frase o en una celda
+        # de tabla continúa la frase, no define nada. GLOSSARY_INLINE_ANYWHERE=1
+        # vuelve al comportamiento anterior.
+        inicio = '' if os.environ.get("GLOSSARY_INLINE_ANYWHERE") == "1" else r'(?m)^\s*(?:[-*+]\s+|\d+[.)]\s+)?'
         inline_patterns = [
-            rf'\*\*{re.escape(term)}\*\*\s*:\s*([^\n]{{20,}})',
+            inicio + rf'\*\*{re.escape(term)}\*\*\s*:\s*([^\n]{{20,}})',
             # «**Término:** definición»: los dos puntos van dentro de la negrita.
-            rf'\*\*{re.escape(term)}\s*:\s*\*\*\s*([^\n]{{20,}})',
-            rf'\b{re.escape(term)}\b\s*:\s*(?!\*)([^\n]{{20,}})',
+            inicio + rf'\*\*{re.escape(term)}\s*:\s*\*\*\s*([^\n]{{20,}})',
+            inicio + rf'\b{re.escape(term)}\b\s*:\s*(?!\*)([^\n]{{20,}})',
         ]
         for pattern in inline_patterns:
             match = re.search(pattern, content, flags=re.IGNORECASE)

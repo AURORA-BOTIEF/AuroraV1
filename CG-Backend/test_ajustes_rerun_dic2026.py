@@ -241,6 +241,37 @@ def test_libro_objetivos_glosario_y_numeracion():
     assert "Microsoft Learn: Copilot" not in intro.split("### Información general")[0]
 
 
+def test_el_glosario_ignora_negritas_a_media_frase_y_prompts():
+    """Rerun 22/12: «**exactamente tres viñetas**: una sobre…» or a table cell
+    «**Copilot en Excel**: como asistente…» became glossary entries."""
+    bb = _cargar_book_builder()
+    leccion = {"title": "Agentes", "content": (
+        "En la respuesta quedan **exactamente tres viñetas**: una sobre el avance principal, "
+        "una sobre el bloqueo y una sobre la decisión pendiente.\n"
+        "La solicitud fija el **formato**: «Para la reunión semanal del equipo, resume la nota.»\n"
+        "| Tarea | **Copilot en Excel**: como asistente para interpretar los datos del libro. |\n"
+        "- **Gratuito:** un agente disponible sin cargo adicional que organiza las notas.\n"
+    )}
+    terminos = {e["term"] for e in bb.extract_glossary_entries([(1, {"lessons": [leccion]})], True, 20, None)}
+    assert "Gratuito" in terminos
+    assert not terminos & {"exactamente tres viñetas", "formato", "Copilot en Excel"}
+    assert not bb.is_valid_glossary_definition("como asistente para interpretar los datos del libro.", True)
+    assert not bb.is_valid_glossary_definition("«Para la reunión semanal, resume la nota adjunta.»", True)
+
+
+def test_el_panel_de_la_demo_no_se_desborda():
+    import direct_pptx_builder as dpb
+    largo = ("**Paso con etiqueta larga:** primera frase con bastante detalle para el panel. "
+             "Segunda frase que alarga el elemento todavía más con contexto adicional para la demo.")
+    items = [largo] * 8
+    ajustados = dpb._items_que_caben(items, 4.6, 3.0)
+    assert 1 <= len(ajustados) < len(items)
+    assert all("Segunda frase" not in i for i in ajustados)
+    assert dpb._tamano_que_cabe([dpb._limpiar(i) for i in ajustados], 4.6, 3.0, dpb._TAMANOS_PANEL)
+    cortos = ["Uno.", "Dos."]
+    assert dpb._items_que_caben(cortos, 4.6, 3.0) == cortos
+
+
 if __name__ == "__main__":
     pruebas = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
     fallos = []

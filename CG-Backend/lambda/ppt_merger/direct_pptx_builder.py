@@ -25,6 +25,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+import os
 import re
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import unquote, urlparse
@@ -177,6 +178,31 @@ def _tamano_que_cabe(items: Sequence[str], ancho_in: float, alto_in: float,
         if _alto_estimado(items, pt, ancho_in) <= alto_in:
             return pt
     return None
+
+
+_TAMANOS_PANEL = (20, 18, 16, 15, 14, 13, 12)
+_FIN_DE_FRASE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡«*])")
+
+
+def _items_que_caben(items: List[str], ancho_in: float, alto_in: float) -> List[str]:
+    """Items for a fixed panel that must fit at 12 pt at most.
+
+    First each item is cut to its first sentence; if that is still too much the
+    last items are dropped. The full text stays in the lab guide and the notes.
+    ``PPT_PANEL_FIT=0`` turns this off (the panel then overflows as before).
+    """
+    if os.environ.get("PPT_PANEL_FIT", "1") == "0":
+        return items
+
+    def cabe(lista):
+        return _tamano_que_cabe([_limpiar(i) for i in lista], ancho_in, alto_in, _TAMANOS_PANEL) is not None
+
+    if not items or cabe(items):
+        return items
+    cortos = [_FIN_DE_FRASE_RE.split(i.strip(), maxsplit=1)[0] for i in items]
+    while len(cortos) > 1 and not cabe(cortos):
+        cortos = cortos[:-1]
+    return cortos
 
 
 def _repartir(items: List[str], ancho_in: float, alto_in: float) -> List[List[str]]:
@@ -796,8 +822,9 @@ class DirectDeckBuilder:
                 _rect(slide, x, y - 0.1, w, fondo - y + 0.1, color, MSO_SHAPE.ROUNDED_RECTANGLE)
                 x, w = x + 0.25, w - 0.5
             _texto(slide, x, y, w, 0.4, rotulo, pt=16, color=MARCA["turquesa"], negrita=True, ajustar=False)
+            items = _items_que_caben(items, w - 0.4, alto - 0.1)
             limpios = [_limpiar(i) for i in items]
-            pt = _tamano_que_cabe(limpios, w - 0.4, alto - 0.1, (20, 18, 16, 15, 14, 13, 12)) or 12
+            pt = _tamano_que_cabe(limpios, w - 0.4, alto - 0.1, _TAMANOS_PANEL) or 12
             _lista(slide, x, y + 0.45, w, alto, items, pt=pt)
         if guias:
             visibles = [f"{'Pasos y prompts: abrir la guía de laboratorio' if self.es else 'Steps and prompts: open the lab guide'}: "
