@@ -49,6 +49,7 @@ from referent_check import (
     requisitos_declarados,
     salidas_de_laboratorios,
     texto_de_anclajes,
+    temario_del_laboratorio,
     reparar_anclajes_en_guia,
     texto_relevante_del_lab,
     reparar_requisitos_contra_temario,
@@ -2102,6 +2103,7 @@ omítelo o escríbelo como [POR CONFIRMAR]. No introduzcas nombres de fichero ni
     anclajes_section = texto_de_anclajes(
         master_context.get("syllabus_text") or "",
         en_espanol=is_spanish,
+        temario_del_lab=temario_del_laboratorio(lab_plan),
     )
     # C6: the verified catalog, plus the names rejected on the previous attempt.
     regla_moneda = texto_de_catalogo_para_prompt(is_spanish)
@@ -3269,6 +3271,9 @@ def lambda_handler(event, context):
                                 # A2e reads the syllabus only. The manual is not a list of
                                 # scenario entities. An earlier lab still does not supply inputs.
                                 temario=outline_reference_text,
+                                # Names come from this lab's own outline entry only
+                                # (rerun 23/12/2026); prohibitions bind every lab.
+                                temario_del_lab=temario_del_laboratorio(lab_plan),
                                 # B10/B11 (informe 15/10/2026).
                                 asistido=es_laboratorio_asistido(lab_plan),
                                 elementos_del_temario=lab_plan.get("elementos_del_temario"),
@@ -3319,6 +3324,7 @@ def lambda_handler(event, context):
                                 relevante=texto_relevante_del_lab(
                                     lab_plan, outline_reference_text
                                 ),
+                                temario_del_lab=temario_del_laboratorio(lab_plan),
                             )
                             reparada = reparar_requisitos_contra_temario(
                                 reparada, outline_reference_text

@@ -2165,6 +2165,7 @@ def auditar_laboratorio(
     asistido: bool = False,
     elementos_del_temario=None,
     prohibiciones=None,
+    temario_del_lab: str | None = None,
 ) -> dict:
     """B1/B2/B3/B6/B10/B11: cierre de referentes y de duración.
 
@@ -2459,6 +2460,7 @@ def auditar_laboratorio(
     for hallazgo in auditar_anclajes(
         fuentes if temario is None else temario,
         laboratorio_md or "",
+        temario_del_lab,
     ):
         violaciones.append(hallazgo)
 
@@ -4004,13 +4006,73 @@ def _hallazgo_anclaje(entidad: dict, detalle: str, obtenido: str, inicio: int) -
     }
 
 
-def auditar_anclajes(temario: str, texto: str) -> list[dict]:
+_MODULOS_DEL_TEMARIO_RE = re.compile(r"(?m)^\s*modules\s*:")
+
+
+def _entidades_del_lab(temario: str, temario_del_lab: str | None) -> list[dict] | None:
+    """Locked names this lab must carry.
+
+    The course-level part of the outline (everything before ``modules:``: title,
+    description, audience) binds every lab, so a company or country stated there
+    is still required. A name that only another lesson or lab entry states is not.
+    ``None`` means "use the whole syllabus": no entry given, an outline without
+    ``modules:``, or ``A2E_LAB_SCOPE=0``. Prohibitions are never scoped.
+    """
+    if temario_del_lab is None or os.environ.get("A2E_LAB_SCOPE", "1") == "0":
+        return None
+    if not str(temario_del_lab).strip():
+        return None
+    modulos = _MODULOS_DEL_TEMARIO_RE.search(temario or "")
+    if not modulos:
+        return None
+    curso_norm = normalizar(temario[: modulos.start()])
+    propio_norm = normalizar(temario_del_lab)
+    elegidas, vistas = [], set()
+    candidatas = extraer_anclajes(temario or "")["entidades"] + extraer_anclajes(temario_del_lab)["entidades"]
+    for entidad in candidatas:
+        nombre = entidad.get("nombre") or ""
+        clave = normalizar(nombre)
+        if not clave or clave in vistas:
+            continue
+        if _aparece(curso_norm, nombre) or _aparece(propio_norm, nombre):
+            vistas.add(clave)
+            elegidas.append(entidad)
+    return elegidas
+
+
+def temario_del_laboratorio(lab_plan: dict | None) -> str:
+    """The lab's own outline entry: its syllabus title, description and objective.
+
+    The rerun of 23/12/2026 held two labs because A2e asked each lab for the 12
+    names of the whole course, including another lab's licences and a theory
+    lesson's title. Empty when the plan carries none of these fields.
+    """
+    plan = lab_plan or {}
+    trozos = []
+    for clave in ("outline_title", "lab_title", "outline_description", "outline_objective"):
+        valor = plan.get(clave)
+        if valor:
+            trozos.append(str(valor))
+    for elemento in plan.get("elementos_del_temario") or []:
+        if elemento:
+            trozos.append(str(elemento))
+    return "\n".join(trozos)
+
+
+def auditar_anclajes(
+    temario: str, texto: str, temario_del_lab: str | None = None
+) -> list[dict]:
     """High-confidence findings when a locked anchor is missing or replaced.
 
     An anchor the syllabus did not declare produces nothing, even if the guide
-    is full of capitalised tool names, headings and example people.
+    is full of capitalised tool names, headings and example people. With
+    ``temario_del_lab``, a name that only another lesson or lab states is not
+    required (see ``_entidades_del_lab``).
     """
     anclajes = extraer_anclajes(temario or "")
+    propias = _entidades_del_lab(temario or "", temario_del_lab)
+    if propias is not None:
+        anclajes = {**anclajes, "entidades": propias}
     if not anclajes["entidades"] and not anclajes["prohibiciones"]:
         return []
     prosa = _texto_sin_bloques(texto or "")
@@ -4056,10 +4118,13 @@ def auditar_anclajes(temario: str, texto: str) -> list[dict]:
     return hallazgos
 
 
-def texto_de_anclajes(temario: str, en_espanol: bool = True) -> str:
+def texto_de_anclajes(
+    temario: str, en_espanol: bool = True, temario_del_lab: str | None = None
+) -> str:
     """Prompt block listing the locked anchors. Empty when the syllabus states none."""
     anclajes = extraer_anclajes(temario or "")
-    entidades = anclajes["entidades"]
+    propias = _entidades_del_lab(temario or "", temario_del_lab)
+    entidades = anclajes["entidades"] if propias is None else propias
     prohibiciones = anclajes["prohibiciones"]
     if not entidades and not prohibiciones:
         return ""
@@ -4167,7 +4232,11 @@ def _fichero_derivado_del_temario(valor: str, temario: str) -> bool:
 
 
 def reparar_anclajes_en_guia(
-    markdown: str, temario: str, en_espanol: bool = True, relevante: str = ""
+    markdown: str,
+    temario: str,
+    en_espanol: bool = True,
+    relevante: str = "",
+    temario_del_lab: str | None = None,
 ) -> str:
     """One deterministic pass: put the syllabus name back where the wrong one sits.
 
@@ -4192,7 +4261,7 @@ def reparar_anclajes_en_guia(
             }
         except Exception:
             nombres_anclados = set()
-    for hallazgo in auditar_anclajes(temario or "", texto):
+    for hallazgo in auditar_anclajes(temario or "", texto, temario_del_lab):
         if hallazgo.get("confianza") != "alta":
             continue
         esperado = str(hallazgo.get("esperado") or "").strip()
@@ -4596,6 +4665,22 @@ _NEGACION_EXACTO_RE = re.compile(
     r"(?i)\b(?:no|nunca|never|not|jam[áa]s|var[íi]a\w*|vary|differ\w*|distint\w*)\b"
 )
 
+# «Revisen la salida contra la fuente, sin exigir redacción idéntica» (rerun
+# 23/12/2026) asks for the opposite of an exact answer. ``B11_SIN_EXIGIR_OK=0``
+# turns this off.
+_SIN_EXIGIR_RE = re.compile(
+    r"(?i)\b(?:sin\s+(?:exigir|pedir|requerir|esperar|buscar|necesidad\s+de)|"
+    r"without\s+(?:requiring|expecting|demanding|needing|asking\s+for))\b"
+)
+
+
+def _negacion_de_exacto(fragmento: str) -> bool:
+    if _NEGACION_EXACTO_RE.search(fragmento):
+        return True
+    return os.environ.get("B11_SIN_EXIGIR_OK", "1") != "0" and bool(
+        _SIN_EXIGIR_RE.search(fragmento)
+    )
+
 _ETIQUETA_SALIDA_RE = re.compile(
     r"(?i)^\s*(?:[-*>]\s*)?(?:\*\*|__)?\s*(?:salida esperada|respuesta esperada|resultado esperado|"
     r"expected (?:output|response|answer|result))\b[^\n]*$"
@@ -4620,7 +4705,7 @@ def salidas_exactas_de_ia(laboratorio_md: str) -> list:
         for m in patron.finditer(sin_codigo):
             inicio_frase = max(sin_codigo.rfind(".", 0, m.start()), sin_codigo.rfind("\n", 0, m.start())) + 1
             previo = sin_codigo[inicio_frase:m.end()]
-            if _NEGACION_EXACTO_RE.search(previo):
+            if _negacion_de_exacto(previo):
                 continue
             if _exacto_califica_la_entrada(sin_codigo, m):
                 continue
