@@ -1244,6 +1244,53 @@ def _termino_del_temario(titulo) -> str:
     return texto.strip()
 
 
+# Secciones de una demo: lo que el instructor muestra, no lo que el curso define.
+_SECCION_DEMO_RE = re.compile(
+    r"(?im)^#{2,3}\s+(?:resumen de la demostraci[oó]n|conceptos demostrados|"
+    r"qu[eé] mostrar[áa] el instructor|demostraci[oó]n del instructor|"
+    r"demonstration summary|what the instructor (?:will )?shows?)\b[^\n]*$"
+)
+_ETIQUETA_EN_VINETA_RE = re.compile(
+    r"(?m)^\s*[-*+]\s+\*\*([^*\n]{2,80}?)\s*:?\s*\*\*\s*:?\s*([^\n]+)$"
+)
+# «… una tabla de ejemplo …», «… la cuenta de demostración …», «… que el
+# instructor contrasta …»: the sentence points at what happens in the demo.
+# «un agente toma las notas…» or «conviene cuando…» describe the term and stay.
+_NARRA_EJEMPLO_RE = re.compile(
+    r"(?i)\b(?:el instructor|la instructora|the instructor|de ejemplo|de muestra|"
+    r"de (?:la )?demostraci[oó]n|en pantalla|on screen|sample|example|demo)\b"
+)
+
+
+def _ejemplos_de_demo(contenido: str) -> list:
+    """Definitions of bold labels that, in a demo section, narrate an example.
+
+    The rerun of 23/12/2026 put «Premium: el agente Analista compara los tiempos…»
+    in the glossary. ``GLOSSARY_DEMO_EXAMPLES=1`` keeps them, as before.
+    """
+    if os.environ.get("GLOSSARY_DEMO_EXAMPLES") == "1" or not contenido:
+        return []
+    ejemplos = []
+    for m in _SECCION_DEMO_RE.finditer(contenido):
+        siguiente = re.search(r"(?m)^#{1,2}\s", contenido[m.end():])
+        bloque = contenido[m.end(): m.end() + siguiente.start()] if siguiente else contenido[m.end():]
+        for etiqueta in _ETIQUETA_EN_VINETA_RE.finditer(bloque):
+            texto = clean_glossary_definition(etiqueta.group(2))
+            # Only the first sentence becomes the definition: a later «el
+            # instructor muestra…» does not make «se elige cuando…» an example.
+            primera = re.split(r"(?<=[.!?])\s+", texto, maxsplit=1)[0]
+            if _NARRA_EJEMPLO_RE.search(primera):
+                ejemplos.append(primera)
+    return ejemplos
+
+
+def _es_ejemplo_de_demo(definicion: str, ejemplos: list) -> bool:
+    clave = " ".join((definicion or "").lower().split())[:60]
+    if not clave:
+        return False
+    return any(" ".join(e.lower().split()).startswith(clave) for e in ejemplos)
+
+
 def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries: int = 20, outline_data: dict | None = None) -> list:
     """Pares término-definición de alta confianza, anclados al temario y a las lecciones.
 
@@ -1253,6 +1300,12 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
     Cada entrada lleva su fuente para el auditor: ``temario`` o ``leccion``.
     """
     entries = []
+    ejemplos_demo = [
+        ejemplo
+        for _, module_data in sorted_modules
+        for lesson in (module_data or {}).get('lessons', [])
+        for ejemplo in _ejemplos_de_demo(lesson.get('content', ''))
+    ]
 
     def add_entry(term: str, definition: str, source_content: str = "", fuente: str = "leccion"):
         cleaned_term = clean_glossary_term(term)
@@ -1265,6 +1318,8 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                 cleaned_def = infer_definition_from_content(cleaned_term, source_content, is_spanish=is_spanish)
 
         if not is_valid_glossary_definition(cleaned_def, is_spanish=is_spanish):
+            return
+        if _es_ejemplo_de_demo(cleaned_def, ejemplos_demo):
             return
 
         norm = cleaned_term.lower()
