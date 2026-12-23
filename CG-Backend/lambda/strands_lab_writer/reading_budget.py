@@ -334,7 +334,7 @@ def _seccion_por_parte(partes: list) -> list:
     secciones = []
     for parte in partes:
         for linea in parte.split("\n"):
-            if re.match(r"^#{1,2}\s+\S", linea.strip()):
+            if re.match(r"^##\s+\S", linea.strip()):
                 seccion += 1
         secciones.append(seccion)
     return secciones
@@ -353,6 +353,8 @@ def _ultimo_de_su_seccion(partes: list, secciones: list, indice: int) -> bool:
     if os.environ.get("READING_TRIM_KEEP_SECTIONS", "1") == "0":
         return False
     propia = secciones[indice]
+    if propia < 0:  # prosa bajo el título, antes del primer H2: no es una sección
+        return False
     for otro, parte in enumerate(partes):
         if otro != indice and secciones[otro] == propia and _es_contenido(parte.strip()):
             return False

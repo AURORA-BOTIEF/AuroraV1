@@ -118,6 +118,9 @@ def test_el_recorte_de_lectura_ya_no_vacia_el_resumen_ni_los_recursos(monkeypatc
     assert "- Guía de Copilot Studio" in recortado
     assert len(recortado) < len(lab)
     monkeypatch.setenv("READING_TRIM_KEEP_CLOSING", "0")
+    # Desde el rerun de dic 2026 el recorte también conserva el último párrafo de
+    # cada sección H2; el defecto antiguo solo aparece sin las dos protecciones.
+    monkeypatch.setenv("READING_TRIM_KEEP_SECTIONS", "0")
     antiguo = rb.recortar_a_presupuesto(lab, minutos)
     assert "creaste un agente de SharePoint" not in antiguo  # el defecto de QA7
 
@@ -218,12 +221,22 @@ def test_una_referencia_a_una_practica_no_se_escribe_como_demo():
     assert lp.corregir_referencias_a_practicas(lab, ["03-00-09"]) == (lab, 0)
 
 
-def test_los_labs_de_qa7_sin_lenguaje_demo_no_cambian_con_el_pulido_completo():
+def test_los_labs_de_qa7_sin_lenguaje_demo_no_cambian_con_el_pulido_completo(monkeypatch):
+    """Polishing changes nothing in these labs except the "Recursos Adicionales"
+    section the LPI-010 benchmark requires (rerun 12/2026)."""
     for nombre, lab_id in (("lab-02-00-01.md", "02-00-01"), ("lab-02-00-03.md", "02-00-03")):
         lab = _leer(nombre)
         nuevo, informe = lp.pulir_laboratorio(lab, es_demo=False, practicas=["02-00-01", "02-00-03"])
-        assert nuevo == lab, nombre
         assert informe["practica_cambios"] == 0
+        if nuevo != lab:
+            assert informe.get("recursos"), nombre
+            assert "## Recursos Adicionales" in nuevo and "## Recursos Adicionales" not in lab, nombre
+            assert lab.rstrip() in nuevo or lab.split("## Recursos")[0].rstrip() in nuevo, nombre
+    monkeypatch.setenv("LAB_RESOURCES_SECTION", "0")
+    for nombre in ("lab-02-00-01.md", "lab-02-00-03.md"):
+        lab = _leer(nombre)
+        nuevo, _ = lp.pulir_laboratorio(lab, es_demo=False, practicas=["02-00-01", "02-00-03"])
+        assert nuevo == lab, nombre
 
 
 def test_el_pulido_completo_de_03_00_02_es_idempotente_y_no_rompe():
