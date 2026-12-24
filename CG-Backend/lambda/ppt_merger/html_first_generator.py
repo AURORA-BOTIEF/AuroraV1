@@ -1784,9 +1784,17 @@ def _parse_glossary_items(glossary_md: str) -> List[Dict]:
                 definition = re.sub(r'#{2,}\s*', '', definition)
                 definition = re.sub(r'\*\*([^*]+)\*\*', r'\1', definition)
                 definition = re.sub(r'^[–—-]+\s*', '', definition).strip()
+                # «Docker: plataforma…» repeats the term as a label: strip it. «Docker es
+                # una plataforma…» is a sentence whose subject is the term: keep it whole,
+                # or the card would read «es una plataforma…» (Docker, 24/12/2026).
                 for prefix in [term, term.split(':')[0].strip()]:
-                    if definition.lower().startswith(prefix.lower()):
-                        definition = definition[len(prefix):].lstrip(' :,.-–—').strip()
+                    resto = definition[len(prefix):]
+                    if (definition.lower().startswith(prefix.lower())
+                            and resto.lstrip()[:1] in (':', ',', '.', '-', '–', '—')):
+                        definition = resto.lstrip(' :,.-–—').strip()
+                        if definition[:1].islower():
+                            definition = definition[0].upper() + definition[1:]
+                        break
                 if definition.lower().replace('¿', '').replace('?', '') == term_lower:
                     definition = ''
                 if 'concepto clave abordado' in definition.lower():
@@ -1987,8 +1995,8 @@ def create_glossary_slides(glossary_items: List[Dict], is_spanish: bool, slide_c
     pages = paginate_glossary_entries(glossary_items)
     slides = []
     for idx, chunk in enumerate(pages):
-        base = "Glosario" if is_spanish else "Glossary"
-        title = base if idx == 0 else f"{base} (cont.)"
+        # «Glosario (1/2)», «Glosario (2/2)»: one page marker, not «(cont.) (2/2)».
+        title = "Glosario" if is_spanish else "Glossary"
         slides.append({
             "slide_number": slide_counter + idx,
             "title": title,

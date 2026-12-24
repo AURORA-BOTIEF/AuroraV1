@@ -319,7 +319,7 @@ def _construir_decks(event, context, reducido=False):
                 f"{_limpiar(entrada['term'])}: {_limpiar(entrada.get('definition') or '')}"
                 for entrada in page
             ]
-            titulo = "Glosario" if page_idx == 0 else f"Glosario (cont.) ({page_idx + 1}/{len(pages)})"
+            titulo = "Glosario" if page_idx == 0 else f"Glosario ({page_idx + 1}/{len(pages)})"
             slides.append({"title": titulo, "bullets": bullets})
         presentacion = _deck(
             "Glosario", f"{project}", slides or [{"title": "Glosario", "bullets": ["sin términos verificados"]}]

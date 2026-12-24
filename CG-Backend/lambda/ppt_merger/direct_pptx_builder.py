@@ -248,6 +248,45 @@ def _caja(slide, x, y, w, h, *, ancla=MSO_ANCHOR.TOP, margen=0.05):
     return tb, tf
 
 
+_TAMANOS_GLOSARIO = ((18, 16), (16, 14), (15, 13), (14, 12), (13, 11), (12, 10))
+
+
+def _disposicion_glosario(entradas: Sequence[Tuple[str, str]], alto_disponible: float):
+    """Cards in rows of two, each row as tall as its longer card.
+
+    A card is as tall as its text, not a share of the slide: a long definition
+    no longer runs into the card below (Docker, 24/12/2026, slide 43) and a page
+    with two entries no longer stretches them to full height (slide 44). The
+    font shrinks a step at a time until the rows fit. Returns the cards as
+    ``(x, y, width, height, term, definition)`` with ``y`` from the top of the
+    area, and the two font sizes.
+    """
+    columnas, hueco_col, hueco_fila = 2, 0.4, 0.18
+    w = (ANCHO - 2 * MARGEN - hueco_col) / columnas
+    interior = w - 0.4 - 0.1
+
+    def alto_de(term, defin, pt_term, pt_def):
+        lineas_t = _lineas_estimadas(term, pt_term, interior)
+        lineas_d = _lineas_estimadas(defin, pt_def, interior) if defin else 0
+        return (lineas_t * pt_term * 1.2 + lineas_d * pt_def * 1.22) / 72 + 0.3
+
+    tamanos = _TAMANOS_GLOSARIO if len(entradas) <= 6 else _TAMANOS_GLOSARIO[1:]
+    for pt_term, pt_def in tamanos:
+        filas = []
+        for i in range(0, len(entradas), columnas):
+            filas.append(max(alto_de(t, d, pt_term, pt_def) for t, d in entradas[i:i + columnas]))
+        total = sum(filas) + hueco_fila * max(0, len(filas) - 1)
+        if total <= alto_disponible:
+            break
+    colocadas = []
+    yy = 0.0
+    for fila, alto in enumerate(filas):
+        for col, (term, defin) in enumerate(entradas[fila * columnas:(fila + 1) * columnas]):
+            colocadas.append((MARGEN + col * (w + hueco_col), yy, w, alto, term, defin))
+        yy += alto + hueco_fila
+    return colocadas, pt_term, pt_def
+
+
 def _autoajuste(tf) -> None:
     """Pide a PowerPoint que reduzca el texto si aún así no cupiera (red de seguridad)."""
     body = tf._txBody.find(qn("a:bodyPr"))
@@ -707,18 +746,11 @@ class DirectDeckBuilder:
             for t in _items(s):
                 term, _, defin = _limpiar(t).partition(":")
                 entradas.append((term, defin))
-        columnas = 2
-        por_col = math.ceil(len(entradas) / columnas) if entradas else 1
-        w = (ANCHO - 2 * MARGEN - 0.4) / columnas
-        fila = (ALTO - PIE - 0.3 - y) / max(1, por_col)
-        for n, (term, defin) in enumerate(entradas):
-            col, fil = divmod(n, por_col)
-            xx = MARGEN + col * (w + 0.4)
-            yy = y + fil * fila
-            _rect(slide, xx, yy, w, fila - 0.12, MARCA["fondo"], MSO_SHAPE.ROUNDED_RECTANGLE)
-            tb, tf = _caja(slide, xx + 0.2, yy + 0.06, w - 0.4, fila - 0.24)
+        colocadas, pt_term, pt_def = _disposicion_glosario(entradas, ALTO - PIE - 0.3 - y)
+        for xx, yy, w, alto, term, defin in colocadas:
+            _rect(slide, xx, y + yy, w, alto, MARCA["fondo"], MSO_SHAPE.ROUNDED_RECTANGLE)
+            tb, tf = _caja(slide, xx + 0.2, y + yy + 0.06, w - 0.4, alto - 0.12)
             p = tf.paragraphs[0]
-            pt_term, pt_def = (18, 16) if len(entradas) <= 6 else (16, 14) if len(entradas) <= 10 else (14, 12)
             _runs(p, term, pt=pt_term, color=MARCA["azul"], fuente=FUENTE_TITULO)
             p2 = tf.add_paragraph()
             _runs(p2, defin, pt=pt_def, color=MARCA["tinta"])

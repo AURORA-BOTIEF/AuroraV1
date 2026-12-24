@@ -1197,7 +1197,7 @@ def _inject_glossary(prs, layout, logo_bytes, supp):
     dict_items = [{"term": t, "definition": d} for t, d in glossary_items]
     pages = paginate_glossary_entries(dict_items)
     for page_idx, page in enumerate(pages):
-        title = "Glosario" if page_idx == 0 else f"Glosario (cont.) ({page_idx + 1}/{len(pages)})"
+        title = "Glosario" if page_idx == 0 else f"Glosario ({page_idx + 1}/{len(pages)})"
         _render_glossary_slide_page(prs, layout, logo_bytes, page, title)
     logger.info(f"   📖 Injected {len(pages)} glossary slide(s) with {len(glossary_items)} terms")
 
