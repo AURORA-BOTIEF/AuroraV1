@@ -328,6 +328,65 @@ def quitar_frase_neutra_en_prosa(markdown: str) -> tuple:
     return "\n".join(salida), cambios
 
 
+# --- Empty annex heading ------------------------------------------------------
+
+_ANEXO_TITULO_RE = re.compile(
+    r"^(#{2,6})\s+(?:\*\*)?(?:anexos?|annex(?:es)?)\b[^\n]*$", re.IGNORECASE
+)
+
+
+def quitar_anexo_vacio(markdown: str) -> tuple:
+    """Drop an annex heading with nothing under it.
+
+    Lab 1 of the sixth THOR run (23/12/2026) had «### Anexo (datos ficticios)»
+    followed directly by the next section. A heading counts as empty when no
+    text, table or code sits under it before the next heading of the same or a
+    higher level; one subheading with content is enough to keep it.
+    ``LAB_KEEP_EMPTY_ANNEX=1`` keeps it. Returns ``(texto, cambios)``.
+    """
+    texto = markdown or ""
+    if os.environ.get("LAB_KEEP_EMPTY_ANNEX") == "1" or not re.search(r"(?im)^#{2,6}\s+(?:\*\*)?ann?ex", texto):
+        return texto, 0
+    lineas = texto.split("\n")
+    borrar = set()
+    en_valla = False
+    for i, linea in enumerate(lineas):
+        if _es_valla(linea):
+            en_valla = not en_valla
+            continue
+        if en_valla:
+            continue
+        m = _ANEXO_TITULO_RE.match(linea.strip())
+        if not m:
+            continue
+        nivel = len(m.group(1))
+        vacio = True
+        for siguiente in lineas[i + 1:]:
+            limpia = siguiente.strip()
+            if not limpia:
+                continue
+            otro = re.match(r"^(#{1,6})\s", limpia)
+            if otro and len(otro.group(1)) <= nivel:
+                break
+            if otro:
+                continue  # a subheading alone is not content
+            vacio = False
+            break
+        if vacio:
+            borrar.add(i)
+    if not borrar:
+        return texto, 0
+    salida = []
+    for i, linea in enumerate(lineas):
+        if i in borrar:
+            # also drop one blank line left behind
+            if salida and not salida[-1].strip() and i + 1 < len(lineas) and not lineas[i + 1].strip():
+                salida.pop()
+            continue
+        salida.append(linea)
+    return "\n".join(salida), len(borrar)
+
+
 # --- Additional resources -----------------------------------------------------
 
 _MAX_RECURSOS = 3
@@ -448,6 +507,7 @@ def pulir_laboratorio(
         texto, informe["practica_cambios"] = normalizar_practica(texto, es_demo=es_demo)
         texto, informe["referencias"] = corregir_referencias_a_practicas(texto, practicas or [])
         texto, informe["cola"] = completar_cola_vacia(texto, en_espanol=en_espanol, es_demo=es_demo)
+        texto, informe["anexo_vacio"] = quitar_anexo_vacio(texto)
         texto, informe["recursos"] = asegurar_recursos_adicionales(
             texto, en_espanol=en_espanol, texto_temario=texto_temario
         )

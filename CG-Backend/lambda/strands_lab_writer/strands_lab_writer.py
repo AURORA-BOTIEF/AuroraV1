@@ -32,7 +32,7 @@ from copilot_currency import (
 )
 from manual_context import select_manual_context, flatten_to_text
 from audience_adaptation import adjust_presupuesto, writer_audience_block
-from lab_polish import pulir_laboratorio, quitar_frase_neutra_en_prosa
+from lab_polish import pulir_laboratorio, quitar_anexo_vacio, quitar_frase_neutra_en_prosa
 from golden_lab_example import build_golden_lab_prompt_section, construir_manifiesto_prompt
 from template_tokens import sanear_markdown
 from referent_check import (
@@ -3708,6 +3708,7 @@ def lambda_handler(event, context):
                     labs={lab_id: labs_markdown[lab_id]},
                 )
                 saneado, _neutras = quitar_frase_neutra_en_prosa(saneado)
+                saneado, _anexos_vacios = quitar_anexo_vacio(saneado)
                 labs_markdown[lab_id] = saneado
                 tokens_rellenos += int(resumen_tokens.get("filled") or 0)
                 tokens_neutralizados.extend(resumen_tokens.get("placeholders") or [])
