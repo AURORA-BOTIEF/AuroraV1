@@ -208,6 +208,15 @@ def calculate_batch_configuration(total_lessons: int, batch_size: int = MAX_LESS
     return batches
 
 
+PPT_MODES = ('direct', 'html')
+
+
+def normalize_ppt_mode(value) -> str:
+    """'direct' or 'html' as asked; anything else is '' (each batch then uses PPT_MODE or direct)."""
+    mode = str(value or '').strip().lower()
+    return mode if mode in PPT_MODES else ''
+
+
 def create_ppt_batch_tasks(
     course_bucket: str,
     project_folder: str,
@@ -218,6 +227,7 @@ def create_ppt_batch_tasks(
     book_type: str = 'theory',
     execution_id: str = None,
     course_duration_hours: float = None,
+    ppt_mode: str = '',
 ) -> list:
     """Create Lambda invocation tasks for each batch."""
     tasks = []
@@ -238,6 +248,8 @@ def create_ppt_batch_tasks(
             'book_type': book_type,  # 'theory' or 'lab'
             'execution_id': execution_id,
             'course_duration_hours': course_duration_hours,
+            # 'direct' or 'html'; '' lets each batch fall back to PPT_MODE / direct.
+            'ppt_mode': ppt_mode,
         }
         tasks.append(task)
     
@@ -310,6 +322,8 @@ def lambda_handler(event, context):
         book_version_key = body.get('book_version_key')  # Specific book version to use
         book_type = body.get('book_type', 'theory')  # 'theory' or 'lab'
         course_duration_hours = body.get('course_duration_hours')
+        # PPT method chosen in the dialog: 'direct' (default) or 'html' (earlier method).
+        ppt_mode = normalize_ppt_mode(body.get('ppt_mode'))
         
         # HTML-first architecture: Invoke merger to compile final HTML presentation
         # Legacy architecture: Merge batches and convert to PPT
@@ -458,6 +472,7 @@ def lambda_handler(event, context):
             book_type=book_type,  # 'theory' or 'lab'
             execution_id=orchestration_execution_id,
             course_duration_hours=course_duration_hours,
+            ppt_mode=ppt_mode,
         )
         
         # Prepare Step Functions execution input
@@ -473,6 +488,7 @@ def lambda_handler(event, context):
             'book_version_key': book_version_key,  # Pass through for each batch
             'book_type': book_type,  # 'theory' or 'lab'
             'execution_id': orchestration_execution_id,
+            'ppt_mode': ppt_mode,
         }
         
         # Add user_email for notifications

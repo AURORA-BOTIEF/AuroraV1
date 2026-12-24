@@ -92,7 +92,8 @@
                                 "execution_id.$": "$.execution_id",
                                 "course_duration_hours.$": "$.course_duration_hours",
                                 "book_version_key.$": "$.book_version_key",
-                                "html_first.$": "$.html_first"
+                                "html_first.$": "$.html_first",
+                                "ppt_mode.$": "$.ppt_mode"
                             }
                         },
                         "ResultPath": "$.ppt_generation_result",

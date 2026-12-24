@@ -28,6 +28,7 @@ import 'prismjs/components/prism-sql';
 import 'prismjs/components/prism-docker';
 
 import { API_BASE } from '../utils/apiConfig';
+import { DEFAULT_PPT_METHOD, PPT_METHODS, PPT_PROVIDERS, buildPptRequestBody, pptProviderHelp } from '../utils/pptRequest.mjs';
 const IDENTITY_POOL_ID = import.meta.env.VITE_IDENTITY_POOL_ID || import.meta.env.VITE_AWS_IDENTITY_POOL_ID || '';
 const AWS_REGION = import.meta.env.VITE_AWS_REGION || 'us-east-1';
 
@@ -73,6 +74,7 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
     const [pptStyle, setPptStyle] = useState('professional');
     const [slidesPerLesson, setSlidesPerLesson] = useState(6);
     const [pptModelProvider, setPptModelProvider] = useState('bedrock');
+    const [pptMethod, setPptMethod] = useState(DEFAULT_PPT_METHOD);
     const [showSuccessModal, setShowSuccessModal] = useState(false);
     const [downloadingPDF, setDownloadingPDF] = useState(false);
     const [showRegenerateLabModal, setShowRegenerateLabModal] = useState(false);
@@ -4233,16 +4235,17 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
                 (bookData?.metadata?.total_duration_minutes ? Number(bookData.metadata.total_duration_minutes) / 60 : null) ||
                 null;
 
-            const requestBody = {
-                course_bucket: import.meta.env.VITE_COURSE_BUCKET || 'crewai-course-artifacts',
-                project_folder: projectFolder,
-                book_version_key: bookVersionKey, // null means auto-discover
-                book_type: bookType, // 'theory' or 'lab' - tells Lambda which book to use
-                model_provider: pptModelProvider,
-                course_duration_hours: courseHours,
-                presentation_style: pptStyle,
-                user_email: userEmail // For end-user notifications
-            };
+            const requestBody = buildPptRequestBody({
+                courseBucket: import.meta.env.VITE_COURSE_BUCKET || 'crewai-course-artifacts',
+                projectFolder,
+                bookVersionKey, // null means auto-discover
+                bookType, // 'theory' or 'lab' - tells Lambda which book to use
+                modelProvider: pptModelProvider,
+                pptMethod, // 'direct' (new, default) or 'html' (earlier method)
+                courseHours,
+                presentationStyle: pptStyle,
+                userEmail, // For end-user notifications
+            });
 
             console.log('📤 Request:', requestBody);
 
@@ -4941,16 +4944,31 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
                             </div>
 
                             <div className="ppt-form-group">
+                                <label>Método de generación:</label>
+                                <select
+                                    value={pptMethod}
+                                    onChange={(e) => setPptMethod(e.target.value)}
+                                    disabled={pptGenerating}
+                                >
+                                    {PPT_METHODS.map((m) => (
+                                        <option key={m.value} value={m.value}>{m.label}</option>
+                                    ))}
+                                </select>
+                                <small>PowerPoint directo arma las diapositivas con python-pptx. La conversión desde HTML es el método anterior.</small>
+                            </div>
+
+                            <div className="ppt-form-group">
                                 <label>Modelo / Proveedor de IA:</label>
                                 <select
                                     value={pptModelProvider}
                                     onChange={(e) => setPptModelProvider(e.target.value)}
                                     disabled={pptGenerating}
                                 >
-                                    <option value="bedrock">AWS Bedrock (Claude / Nova)</option>
-                                    <option value="openai">OpenAI (GPT 5.6 Terra)</option>
+                                    {PPT_PROVIDERS.map((p) => (
+                                        <option key={p.value} value={p.value}>{p.label}</option>
+                                    ))}
                                 </select>
-                                <small>Selecciona el proveedor de IA para la generación de la presentación. Si un curso u otra presentación está usando el mismo proveedor, este job esperará en cola; el email de finalización se envía igual.</small>
+                                <small>{pptProviderHelp(pptMethod)} Si un curso u otra presentación está usando el mismo proveedor, este job esperará en cola; el email de finalización se envía igual.</small>
                             </div>
 
                             <div className="ppt-info-box">
