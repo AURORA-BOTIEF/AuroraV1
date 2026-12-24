@@ -422,7 +422,83 @@ def _buscar(token: str, fila: Optional[dict], catalogo: dict) -> Optional[str]:
     return _relleno_aceptable(sugerido)
 
 
+# A lab guide is written in one language: the neutral wording follows the
+# course language and fits the sentence around the blank (rerun 23/12/2026,
+# sixth run: «Idea Coach (ideas) y Verificar con el instructor / Verify with
+# the instructor (mejora de prompts)»). ``LAB_NEUTRAL_BILINGUAL=1`` restores
+# the bilingual phrase. The Setup Guide, bilingual by design, keeps ``NEUTRO``.
+_FRASES_NEUTRAS = {
+    "es": {
+        "sola": "Por confirmar con el instructor",
+        "tras_nombre": "(por confirmar con el instructor)",
+        "en_parentesis": "por confirmar con el instructor",
+        "hueco": "la opción que indique el instructor",
+        "tras_articulo": "opción que indique el instructor",
+    },
+    "en": {
+        "sola": "To be confirmed with the instructor",
+        "tras_nombre": "(to be confirmed with the instructor)",
+        "en_parentesis": "to be confirmed with the instructor",
+        "hueco": "the option the instructor indicates",
+        "tras_articulo": "option the instructor indicates",
+    },
+}
+_ARTICULOS_NEUTRO = {
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "su", "sus", "the", "a", "an", "its",
+}
+_NEXOS_NEUTRO = {
+    "y", "o", "e", "u", "ni", "de", "del", "en", "con", "a", "al", "para", "por", "sin", "entre",
+    "desde", "hasta", "sobre", "como", "que", "use", "usa", "abra", "abre", "elija", "elige",
+    "seleccione", "selecciona", "pulse", "pulsa", "haga", "clic",
+    "and", "or", "of", "in", "with", "to", "for", "by", "from", "on", "as", "select", "open",
+    "choose", "click",
+}
+_ES_RE = re.compile(r"(?i)\b(?:el|la|los|las|de|que|y|para|con|una|del|se|en)\b")
+_EN_RE = re.compile(r"(?i)\b(?:the|of|and|to|with|for|is|are|this|that|in)\b")
+
+
+def idioma_de_texto(texto: str, sugerido: str = "") -> str:
+    """``es`` or ``en``: the course language when known, else by function words."""
+    codigo = str(sugerido or "").strip().lower()[:2]
+    if codigo in _FRASES_NEUTRAS:
+        return codigo
+    muestra = (texto or "")[:6000]
+    return "en" if len(_EN_RE.findall(muestra)) > len(_ES_RE.findall(muestra)) else "es"
+
+
+def frase_neutra_en_contexto(texto: str, inicio: int, fin: int, idioma: str) -> str:
+    """Neutral wording for the blank at ``texto[inicio:fin]``, fitted to its sentence."""
+    frases = _FRASES_NEUTRAS.get(idioma) or _FRASES_NEUTRAS["es"]
+    linea_ini = texto.rfind("\n", 0, inicio) + 1
+    linea_fin = texto.find("\n", fin)
+    antes = texto[linea_ini:inicio]
+    despues = texto[fin:] if linea_fin < 0 else texto[fin:linea_fin]
+    antes_util = re.sub(r"^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?", "", antes)
+    antes_util = antes_util.replace("*", "").replace("_", "")
+    despues_util = despues.replace("*", "").replace("_", "")
+    # Alone on its line or in a table cell.
+    if (not antes_util.strip() or antes_util.rstrip().endswith("|")) and (
+        not despues_util.strip(" \t.;:") or despues_util.lstrip().startswith("|")
+    ):
+        return frases["sola"]
+    if antes_util.rstrip().endswith(("(", "[")) and despues_util.lstrip().startswith((")", "]")):
+        return frases["en_parentesis"]
+    cola = antes_util.rstrip()
+    if not cola or cola.endswith((".", ":", "!", "?", "|", "—", "-")):
+        hueco = frases["hueco"]
+        return hueco[0].upper() + hueco[1:]
+    ultima = re.search(r"([^\W\d_]+)\W*$", cola)
+    palabra = (ultima.group(1).lower() if ultima else "")
+    if palabra in _ARTICULOS_NEUTRO and cola.endswith(ultima.group(1)):
+        return frases["tras_articulo"]
+    if cola.endswith((",", ";")) or (palabra in _NEXOS_NEUTRO and cola.endswith(ultima.group(1))):
+        return frases["hueco"]
+    return frases["tras_nombre"]
+
+
 def _sustituir(texto: str, catalogo: dict, fila: Optional[dict], sin_relleno: list, rellenos: list) -> str:
+    idioma = catalogo.get("idioma_neutro") if os.environ.get("LAB_NEUTRAL_BILINGUAL") != "1" else None
+
     def cambio(coincidencia):
         interior = coincidencia.group(1)
         if not es_token_de_plantilla(interior):
@@ -433,6 +509,8 @@ def _sustituir(texto: str, catalogo: dict, fila: Optional[dict], sin_relleno: li
             rellenos.append(token)
             return relleno
         sin_relleno.append(token)
+        if idioma:
+            return frase_neutra_en_contexto(texto, coincidencia.start(), coincidencia.end(), idioma)
         return NEUTRO
 
     return _TOKEN_RE.sub(cambio, texto)
@@ -711,6 +789,9 @@ def sanear_markdown(
         for ficha in (catalogo.get("software") or {}).values():
             if isinstance(ficha, dict) and ficha.get("source") not in permitidas:
                 ficha["source"] = ""
+        catalogo["idioma_neutro"] = idioma_de_texto(
+            original, (course_meta or {}).get("language") or (course_meta or {}).get("idioma") or ""
+        )
         nuevo, sin_relleno, rellenos = reemplazar_texto(original, catalogo)
         return nuevo, {
             "filled": len(rellenos),

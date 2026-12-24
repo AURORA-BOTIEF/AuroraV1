@@ -468,8 +468,9 @@ def test_el_markdown_del_lab_neutraliza_el_enlace_y_lo_que_no_se_puede_llenar():
     assert "[ENLACE OFICIAL]" not in saneado
     assert "[POR CONFIRMAR]" not in saneado
     assert "learn.microsoft.com" in saneado
-    assert "Verificar con el instructor" in saneado
-    assert "Verify with the instructor" in saneado
+    # Since 23/12/2026 a lab blank reads in the course language and fits the sentence.
+    assert "El dato queda (por confirmar con el instructor)." in saneado
+    assert "Verify with the instructor" not in saneado
     assert resumen["filled"] == 1
     assert resumen["neutralized"] == 1
     os.environ["LAB_TOKEN_REPAIR"] = "0"
@@ -509,7 +510,7 @@ def test_un_organismo_faltante_se_rellena_y_el_resto_se_neutraliza():
     assert "[NOMBRE DEL ORGANISMO FALTANTE]" not in saneado
     assert "CIBEST CAPITAL" in saneado
     assert "[CAMPO FALTANTE]" not in saneado
-    assert "Verificar con el instructor" in saneado
+    assert "por confirmar con el instructor" in saneado
     assert resumen["filled"] == 1
     assert resumen["neutralized"] == 1
     os.environ["ORG_NAME_INJECT"] = "0"
@@ -518,7 +519,7 @@ def test_un_organismo_faltante_se_rellena_y_el_resto_se_neutraliza():
             guia, course_meta={"organization": "CIBEST CAPITAL"}
         )
         assert "CIBEST CAPITAL" not in sin_org
-        assert "Verificar con el instructor" in sin_org
+        assert "La empresa es (por confirmar con el instructor)." in sin_org
     finally:
         os.environ.pop("ORG_NAME_INJECT", None)
 
