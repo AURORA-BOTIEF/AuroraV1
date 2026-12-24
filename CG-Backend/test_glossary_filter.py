@@ -77,7 +77,16 @@ def test_qa6_el_glosario_ya_no_tiene_encabezados_de_plantilla_y_llega_al_minimo(
         assert bb.is_valid_glossary_definition(e["definition"], is_spanish=True), e
         assert e["fuente"] in ("temario", "leccion")
     assert not any("evaluaci" in t.lower() for t in terminos), terminos
-    assert "Qué son los agentes" in terminos
+    # Since 24/12/2026 an outline title needs a definition about it. This one's
+    # «definition» is an introduction («En el entorno empresarial actual, las
+    # organizaciones buscan…»), so it stays out; the switch restores it.
+    assert "Qué son los agentes" not in terminos
+    os.environ["GLOSSARY_KEEP_TOPIC_TITLES"] = "1"
+    try:
+        antes = bb.extract_glossary_entries(_modulos(), True, max_entries=80, outline_data=_temario())
+    finally:
+        os.environ.pop("GLOSSARY_KEEP_TOPIC_TITLES", None)
+    assert "Qué son los agentes" in [e["term"] for e in antes]
 
 
 def test_qa6_sin_temario_los_titulos_de_las_lecciones_dan_los_terminos():

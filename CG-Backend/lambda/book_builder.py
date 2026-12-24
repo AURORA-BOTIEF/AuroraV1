@@ -1495,6 +1495,65 @@ def _clave_de_termino(termino: str) -> str:
     return _variantes_de_termino(re.sub(r"\([^)]*\)", " ", str(termino or "")))[-1]
 
 
+_PALABRAS_VACIAS_GLOSARIO = {
+    "de", "del", "la", "las", "el", "los", "un", "una", "y", "o", "e", "en", "con", "para", "por",
+    "a", "al", "entre", "sin", "sobre", "su", "sus", "que", "como", "of", "the", "and", "or", "in",
+    "with", "for", "to", "on", "an", "a", "introduccion", "introduction", "fundamentos", "basics",
+    "operaciones", "uso", "trabajo", "gestion", "manejo",
+}
+
+
+_INICIOS_NO_DEFINICION = {
+    "antes", "despues", "cuando", "si", "para", "al", "mientras", "aunque", "primero", "luego",
+    "before", "after", "when", "if", "to", "while", "first", "then",
+}
+
+
+def _titulos_del_temario(temario: dict) -> set:
+    """Module, lesson, topic and subtopic titles, as glossary keys."""
+    titulos = set()
+
+    def anotar(valor):
+        titulo = valor.get("title") if isinstance(valor, dict) else valor
+        if titulo:
+            titulos.add(_norm_glosario(_termino_del_temario(str(titulo)) or titulo))
+
+    for modulo in (temario or {}).get("modules") or ():
+        if not isinstance(modulo, dict):
+            continue
+        anotar(modulo)
+        for leccion in modulo.get("lessons") or ():
+            anotar(leccion)
+            for topico in (leccion.get("topics") or ()) if isinstance(leccion, dict) else ():
+                anotar(topico)
+                for sub in (topico.get("subtopics") or ()) if isinstance(topico, dict) else ():
+                    anotar(sub)
+    titulos.discard("")
+    return titulos
+
+
+def _definicion_trata_de(termino: str, definicion: str, ventana: int = 8) -> bool:
+    """The first words of the definition name one of the term's own words.
+
+    «Operaciones con Contenedores»: «Una imagen contiene…» is about images, so
+    it is not this title's definition (Docker, 24/12/2026). «Comunicación entre
+    contenedores»: «Una red puente conecta contenedores…» names it. Words are
+    compared by their first six letters, so «gráfica» matches «Gráfico».
+    """
+    propias = [
+        w[:6] for w in _norm_glosario(re.sub(r"\([^)]*\)", " ", termino)).split()
+        if w not in _PALABRAS_VACIAS_GLOSARIO and len(w) > 2
+    ]
+    palabras = _primera_frase_glosario(definicion).split()
+    # «Antes de operar sobre un contenedor, decide…» is advice, not a definition.
+    if palabras and palabras[0] in _INICIOS_NO_DEFINICION:
+        return False
+    if not propias:
+        return True
+    inicio = [w[:6] for w in palabras[:ventana]]
+    return any(w in inicio for w in propias)
+
+
 def _sujeto_de_definicion(definicion: str) -> str:
     """«Un volumen es un recurso…» → «volumen»: what the first sentence defines."""
     palabras = _primera_frase_glosario(definicion).split()
@@ -1669,12 +1728,19 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
         # «volumen» and «Volúmenes» are one term: the key is the singular form.
         if _clave_de_termino(cleaned_term) in {_clave_de_termino(e["term"]) for e in entries}:
             return
+        # An outline title is a glossary term only when its definition is about it.
+        if (
+            _norm_glosario(cleaned_term) in titulos_del_temario
+            and not _definicion_trata_de(cleaned_term, cleaned_def)
+        ):
+            return
 
         entries.append({"term": cleaned_term, "definition": cleaned_def, "fuente": fuente})
 
     # Paso 0: tópicos del temario. El código del tópico (N.M.K) identifica el
     # módulo y la lección: la definición se infiere de esa lección concreta.
     temario = (outline_data or {}).get("course") if isinstance((outline_data or {}).get("course"), dict) else (outline_data or {})
+    titulos_del_temario = _titulos_del_temario(temario) if os.environ.get("GLOSSARY_KEEP_TOPIC_TITLES") != "1" else set()
     for module_idx, modulo in enumerate(temario.get("modules") or ()):
         lesson_data = (sorted_modules[module_idx][1] or {}) if module_idx < len(sorted_modules) else {}
         # El temario agrupa los topicos distinto que el book: no se alinean lección a
