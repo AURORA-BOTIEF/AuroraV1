@@ -58,12 +58,24 @@ _SECCIONES_EN = [
 # «todo» es una palabra en español: TODO/TBD/XXX solo cuentan en mayúsculas y como
 # marca («TODO:», «XXX»), los corchetes solo con palabras de hueco y las plantillas
 # como {{variable}} (no «<< 'EOF'», que es un heredoc de bash).
-_MARCADOR_RE = re.compile(
+_HUECO_RE = re.compile(
     r"(?i:\[(?:INSERTAR|COMPLETAR|PENDIENTE|PLACEHOLDER|TODO|TBD|ENLACE|URL|LINK|NOMBRE|INSERT)[^\]]*\])"
-    r"|\b(?:TODO|TBD|FIXME)\s*:|\bXXX\b|\{\{\s*[\w.]+\s*\}\}"
 )
+_MARCADOR_RE = re.compile(
+    _HUECO_RE.pattern + r"|\b(?:TODO|TBD|FIXME)\s*:|\bXXX\b|\{\{\s*[\w.]+\s*\}\}"
+)
+# Code is not prose: «docker ps --format '{{.Id}}'» is a Go template and «# TODO:»
+# can be part of a sample file (Docker desde cero, 23/12/2026: 13 false markers).
+# Inside fenced blocks and inline code only a bracketed fill-in word counts.
+_BLOQUE_O_SPAN_RE = re.compile(r"(?ms)^[ \t]*(```|~~~).*?^[ \t]*\1[ \t]*$|`[^`\n]+`")
 _VERIFICACION_RE = re.compile(r"(?i)salida esperada|resultado esperado|expected output|expected result|verific")
 _CODIGO_RE = re.compile(r"```.*?```", re.S)
+
+
+def contar_marcadores(md: str) -> int:
+    """Unfilled blanks: any marker in prose, only bracketed fill-ins inside code."""
+    en_codigo = sum(len(_HUECO_RE.findall(m.group(0))) for m in _BLOQUE_O_SPAN_RE.finditer(md))
+    return len(_MARCADOR_RE.findall(_BLOQUE_O_SPAN_RE.sub(" ", md))) + en_codigo
 
 
 def _secciones_presentes(md: str) -> list[str]:
@@ -89,7 +101,7 @@ def metricas_de_laboratorio(md: str, lab_id: str, posicion: int, orden: list[str
         "duracion_min": duracion,
         "secciones": round(len(presentes) / len(SECCIONES_DE_REFERENCIA), 3),
         "secciones_faltantes": [s for s in SECCIONES_DE_REFERENCIA if s not in presentes],
-        "marcadores": len(_MARCADOR_RE.findall(md)),
+        "marcadores": contar_marcadores(md),
         "dependencias": len([r for r in rc.referencias_a_labs_anteriores(md, posicion, orden)
                              if r.get("confianza") == "alta"]),
         "salidas_ia_exactas": len(salidas_ia),
