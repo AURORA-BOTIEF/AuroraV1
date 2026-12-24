@@ -496,6 +496,22 @@ def idioma_de_texto(texto: str, sugerido: str = "") -> str:
     return "en" if len(_EN_RE.findall(muestra)) > len(_ES_RE.findall(muestra)) else "es"
 
 
+_VERSION_RE = re.compile(r"(?i)\bversi[oó]n(?:es)?\b|\bversions?\b|--version\b")
+
+
+def _habla_de_version(token: str, antes: str, despues: str) -> bool:
+    """The blank stands for a version: the token says so, or its cell or sentence does.
+
+    «versiones de cliente y motor: [POR CONFIRMAR] con `docker version`» needs
+    «la versión que indique el instructor», not «la opción…» (Docker, 24/12/2026).
+    """
+    if _VERSION_RE.search(token):
+        return True
+    previo = re.split(r"\||(?<=[.!?])\s", antes)[-1]
+    siguiente = re.split(r"\||(?<=[.!?;])\s", despues, maxsplit=1)[0]
+    return bool(_VERSION_RE.search(previo) or _VERSION_RE.search(siguiente))
+
+
 def frase_neutra_en_contexto(texto: str, inicio: int, fin: int, idioma: str) -> str:
     """Neutral wording for the blank at ``texto[inicio:fin]``, fitted to its sentence."""
     frases = _FRASES_NEUTRAS.get(idioma) or _FRASES_NEUTRAS["es"]
@@ -512,6 +528,12 @@ def frase_neutra_en_contexto(texto: str, inicio: int, fin: int, idioma: str) -> 
             "en_parentesis": frases["en_parentesis_titulo"],
             "hueco": frases["hueco_titulo"],
             "tras_articulo": frases["hueco_titulo"],
+        }
+    if _habla_de_version(texto[inicio:fin], antes, despues):
+        frases = {
+            clave: (valor.replace("opción", "versión").replace("option", "version")
+                    if clave in ("hueco", "tras_articulo", "hueco_titulo") else valor)
+            for clave, valor in frases.items()
         }
     antes_util = re.sub(r"^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?", "", antes)
     antes_util = antes_util.replace("*", "").replace("_", "")
