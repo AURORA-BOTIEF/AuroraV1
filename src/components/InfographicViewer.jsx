@@ -6,6 +6,7 @@ import './InfographicViewer.css';
 
 import { API_BASE } from '../utils/apiConfig';
 import { pptExportMessage } from '../utils/pptExportMessage.mjs';
+import { slideEditorEnabled } from '../utils/features.mjs';
 
 function InfographicViewer() {
     const { folder } = useParams();
@@ -764,12 +765,15 @@ function InfographicViewer() {
                         {isFullscreen ? '⊗' : '⛶'} {isFullscreen ? 'Salir' : 'Pantalla completa'}
                     </button>
 
-                    <button
-                        onClick={() => navigate(`/presentaciones/editor/${folder}?returnTo=${encodeURIComponent(returnTo)}`)}
-                        className="btn-edit"
-                    >
-                        ✏️ Editar
-                    </button>
+                    {/* Old slide editor hidden (see utils/features.mjs) */}
+                    {slideEditorEnabled() && (
+                        <button
+                            onClick={() => navigate(`/presentaciones/editor/${folder}?returnTo=${encodeURIComponent(returnTo)}`)}
+                            className="btn-edit"
+                        >
+                            ✏️ Editar
+                        </button>
+                    )}
 
                     <button
                         onClick={async () => {

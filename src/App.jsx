@@ -56,6 +56,7 @@ import InfographicEditor from './components/InfographicEditor.jsx';
 import AsignadorPortal from './components/AsignadorPortal.jsx';
 import EstudiantesPortal from './components/EstudiantesPortal.jsx';
 import InstructoresExternosPortal from './components/InstructoresExternosPortal.jsx';
+import { slideEditorEnabled } from './utils/features.mjs';
 
 
 
@@ -222,6 +223,13 @@ function EditorKNTRPage() {
     />
   );
 }
+
+// Old slide editor hidden: send its URLs to the viewer of the same deck.
+const SlideEditorRedirect = () => {
+  const { folder } = useParams();
+  const location = useLocation();
+  return <Navigate to={`/presentaciones/viewer/${encodeURIComponent(folder || '')}${location.search}`} replace />;
+};
 
 // ==================================================================
 // ========================= LAYOUT =================================
@@ -566,7 +574,10 @@ function App() {
               {/* PRESENTACIONES -> accesible a todos autenticados */}
               <Route path="/presentaciones" element={<ProtectedRoute><PresentacionesPage /></ProtectedRoute>} />
               <Route path="/presentaciones/viewer/:folder" element={<ProtectedRoute><InfographicViewer /></ProtectedRoute>} />
-              <Route path="/presentaciones/editor/:folder" element={<ProtectedRoute allowedRoles={['admin', 'creador', 'instructor_externo']}><InfographicEditor /></ProtectedRoute>} />
+              {/* Old slide editor hidden: its URL opens the viewer unless VITE_SLIDE_EDITOR_ENABLED=true */}
+              <Route path="/presentaciones/editor/:folder" element={slideEditorEnabled()
+                ? <ProtectedRoute allowedRoles={['admin', 'creador', 'instructor_externo']}><InfographicEditor /></ProtectedRoute>
+                : <SlideEditorRedirect />} />
 
               {/* EDITORES EXTERNOS -> admin/creador */}
               <Route path="/editor-seminario/:cursoId/:versionId" element={<ProtectedRoute allowedRoles={['admin', 'creador']}><EditorSeminarioPage /></ProtectedRoute>} />

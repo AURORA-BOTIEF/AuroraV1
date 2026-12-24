@@ -28,7 +28,8 @@ import 'prismjs/components/prism-sql';
 import 'prismjs/components/prism-docker';
 
 import { API_BASE } from '../utils/apiConfig';
-import { DEFAULT_PPT_METHOD, PPT_METHODS, PPT_PROVIDERS, buildPptRequestBody, pptProviderHelp } from '../utils/pptRequest.mjs';
+import { PPT_PROVIDERS, PPT_PROVIDER_HELP, buildPptRequestBody, pptMenuItems, pptStructureKey } from '../utils/pptRequest.mjs';
+import { requestPptDownload } from '../utils/pptDownload.mjs';
 const IDENTITY_POOL_ID = import.meta.env.VITE_IDENTITY_POOL_ID || import.meta.env.VITE_AWS_IDENTITY_POOL_ID || '';
 const AWS_REGION = import.meta.env.VITE_AWS_REGION || 'us-east-1';
 
@@ -74,7 +75,12 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
     const [pptStyle, setPptStyle] = useState('professional');
     const [slidesPerLesson, setSlidesPerLesson] = useState(6);
     const [pptModelProvider, setPptModelProvider] = useState('bedrock');
-    const [pptMethod, setPptMethod] = useState(DEFAULT_PPT_METHOD);
+    // PPT button menu: generate/regenerate, or download the deck already built.
+    const [showPptMenu, setShowPptMenu] = useState(false);
+    const [pptStatus, setPptStatus] = useState('checking'); // checking | ready | missing | unknown
+    const [pptDownloading, setPptDownloading] = useState(false);
+    const [pptDownloadProgress, setPptDownloadProgress] = useState('');
+    const pptMenuRef = useRef(null);
     const [showSuccessModal, setShowSuccessModal] = useState(false);
     const [downloadingPDF, setDownloadingPDF] = useState(false);
     const [showRegenerateLabModal, setShowRegenerateLabModal] = useState(false);
@@ -862,6 +868,63 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
         } finally {
             setPublishingGithub(false);
         }
+    };
+
+    // --- PPT menu ---------------------------------------------------------------
+    const checkPptExists = async () => {
+        if (!projectFolder) return;
+        setPptStatus('checking');
+        try {
+            const session = await fetchAuthSession();
+            const s3 = new S3Client({ region: AWS_REGION, credentials: session.credentials });
+            const key = pptStructureKey(projectFolder);
+            const resp = await s3.send(new ListObjectsV2Command({
+                Bucket: import.meta.env.VITE_COURSE_BUCKET || 'crewai-course-artifacts',
+                Prefix: key,
+                MaxKeys: 1,
+            }));
+            setPptStatus((resp.Contents || []).some((o) => o.Key === key) ? 'ready' : 'missing');
+        } catch (error) {
+            console.warn('Could not check for a generated PPT:', error);
+            setPptStatus('unknown');
+        }
+    };
+
+    const togglePptMenu = () => {
+        if (!showPptMenu) checkPptExists();
+        setShowPptMenu(!showPptMenu);
+    };
+
+    useEffect(() => {
+        if (!showPptMenu) return undefined;
+        const close = (e) => {
+            if (pptMenuRef.current && !pptMenuRef.current.contains(e.target)) setShowPptMenu(false);
+        };
+        document.addEventListener('mousedown', close);
+        return () => document.removeEventListener('mousedown', close);
+    }, [showPptMenu]);
+
+    const downloadGeneratedPpt = async () => {
+        setPptDownloading(true);
+        setPptDownloadProgress('Preparando…');
+        try {
+            const data = await requestPptDownload(API_BASE, projectFolder, {
+                onProgress: (n, max) => setPptDownloadProgress(`Verificando ${n}/${max}…`),
+            });
+            window.location.href = data.download_url;
+        } catch (error) {
+            console.error('PPT download error:', error);
+            showModal(error.message, 'No se pudo descargar la presentación');
+        } finally {
+            setPptDownloading(false);
+            setPptDownloadProgress('');
+        }
+    };
+
+    const handlePptMenuItem = (key) => {
+        setShowPptMenu(false);
+        if (key === 'generate') setShowPPTModal(true);
+        if (key === 'download') downloadGeneratedPpt();
     };
 
     const generateSetupGuide = async () => {
@@ -4241,7 +4304,6 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
                 bookVersionKey, // null means auto-discover
                 bookType, // 'theory' or 'lab' - tells Lambda which book to use
                 modelProvider: pptModelProvider,
-                pptMethod, // 'direct' (new, default) or 'html' (earlier method)
                 courseHours,
                 presentationStyle: pptStyle,
                 userEmail, // For end-user notifications
@@ -4593,20 +4655,45 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
                         </button>
                     )}
 
-                    {/* Generate PPT - Hidden in viewOnly mode */}
+                    {/* PPT menu (generate/regenerate, download) - Hidden in viewOnly mode */}
                     {!viewOnly && (
-                        <button
-                            className="btn-icon btn-secondary"
-                            onClick={() => setShowPPTModal(true)}
-                            title="Generar presentación PowerPoint"
-                        >
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-                                <line x1="8" y1="21" x2="16" y2="21" />
-                                <line x1="12" y1="17" x2="12" y2="21" />
-                            </svg>
-                            <span className="btn-text">PPT</span>
-                        </button>
+                        <div className="ppt-menu-wrapper" ref={pptMenuRef}>
+                            <button
+                                className="btn-icon btn-secondary"
+                                onClick={togglePptMenu}
+                                title="Presentación PowerPoint"
+                                aria-haspopup="menu"
+                                aria-expanded={showPptMenu}
+                                disabled={pptDownloading}
+                            >
+                                {pptDownloading ? (
+                                    <span className="spinner-small"></span>
+                                ) : (
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                        <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
+                                        <line x1="8" y1="21" x2="16" y2="21" />
+                                        <line x1="12" y1="17" x2="12" y2="21" />
+                                    </svg>
+                                )}
+                                <span className="btn-text">{pptDownloading ? (pptDownloadProgress || 'Descargando…') : 'PPT ▾'}</span>
+                            </button>
+                            {showPptMenu && (
+                                <div className="ppt-menu" role="menu">
+                                    {pptMenuItems(pptStatus).map((item) => (
+                                        <button
+                                            key={item.key}
+                                            role="menuitem"
+                                            className="ppt-menu-item"
+                                            disabled={item.disabled}
+                                            onClick={() => handlePptMenuItem(item.key)}
+                                        >
+                                            <span>{item.label}</span>
+                                            {item.note && <small>{item.note}</small>}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                     )}
 
                     {/* Reload button - context aware */}
@@ -4944,20 +5031,6 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
                             </div>
 
                             <div className="ppt-form-group">
-                                <label>Método de generación:</label>
-                                <select
-                                    value={pptMethod}
-                                    onChange={(e) => setPptMethod(e.target.value)}
-                                    disabled={pptGenerating}
-                                >
-                                    {PPT_METHODS.map((m) => (
-                                        <option key={m.value} value={m.value}>{m.label}</option>
-                                    ))}
-                                </select>
-                                <small>PowerPoint directo arma las diapositivas con python-pptx. La conversión desde HTML es el método anterior.</small>
-                            </div>
-
-                            <div className="ppt-form-group">
                                 <label>Modelo / Proveedor de IA:</label>
                                 <select
                                     value={pptModelProvider}
@@ -4968,7 +5041,7 @@ function BookEditor({ projectFolder, bookType = 'theory', onClose, viewOnly = fa
                                         <option key={p.value} value={p.value}>{p.label}</option>
                                     ))}
                                 </select>
-                                <small>{pptProviderHelp(pptMethod)} Si un curso u otra presentación está usando el mismo proveedor, este job esperará en cola; el email de finalización se envía igual.</small>
+                                <small>{PPT_PROVIDER_HELP} Si un curso u otra presentación está usando el mismo proveedor, este job esperará en cola; el email de finalización se envía igual.</small>
                             </div>
 
                             <div className="ppt-info-box">

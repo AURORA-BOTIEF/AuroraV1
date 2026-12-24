@@ -5,6 +5,7 @@ import { fetchAuthSession } from 'aws-amplify/auth';
 import './InstructoresExternosPortal.css';
 
 import { API_BASE } from '../utils/apiConfig';
+import { slideEditorEnabled } from '../utils/features.mjs';
 const PRESENTACIONES_API = API_BASE;
 
 function InstructoresExternosPortal() {
@@ -254,12 +255,15 @@ function InstructoresExternosPortal() {
                                                 >
                                                     👁️ Ver
                                                 </button>
-                                                <button
-                                                    className="btn-action edit"
-                                                    onClick={() => editPresentation(pres.folder)}
-                                                >
-                                                    ✏️ Editar
-                                                </button>
+                                                {/* Old slide editor hidden (see utils/features.mjs) */}
+                                                {slideEditorEnabled() && (
+                                                    <button
+                                                        className="btn-action edit"
+                                                        onClick={() => editPresentation(pres.folder)}
+                                                    >
+                                                        ✏️ Editar
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     ))}

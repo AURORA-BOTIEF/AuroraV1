@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './PresentacionesPage.css';
+import { slideEditorEnabled } from '../utils/features.mjs';
 
 const API_BASE = 'https://i0l7dxvw49.execute-api.us-east-1.amazonaws.com/Prod';
 
@@ -180,12 +181,15 @@ function PresentacionesPage() {
                                     >
                                         👁️ Ver
                                     </button>
-                                    <button
-                                        className="btn-edit"
-                                        onClick={() => handleEdit(infographic.folder)}
-                                    >
-                                        ✏️ Editar
-                                    </button>
+                                    {/* Old slide editor hidden (see utils/features.mjs) */}
+                                    {slideEditorEnabled() && (
+                                        <button
+                                            className="btn-edit"
+                                            onClick={() => handleEdit(infographic.folder)}
+                                        >
+                                            ✏️ Editar
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         ))}
