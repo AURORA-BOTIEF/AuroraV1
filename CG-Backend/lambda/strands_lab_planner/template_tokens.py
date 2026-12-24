@@ -434,6 +434,13 @@ _FRASES_NEUTRAS = {
         "en_parentesis": "por confirmar con el instructor",
         "hueco": "la opción que indique el instructor",
         "tras_articulo": "opción que indique el instructor",
+        # Step headings and bold labels: «**Ideas (por confirmar; 2 min):**».
+        "sola_titulo": "Por confirmar",
+        "tras_nombre_titulo": "(por confirmar)",
+        "en_parentesis_titulo": "por confirmar",
+        "hueco_titulo": "opción por confirmar",
+        # Inside code: a placeholder, never a sentence.
+        "codigo": "POR_CONFIRMAR",
     },
     "en": {
         "sola": "To be confirmed with the instructor",
@@ -441,8 +448,31 @@ _FRASES_NEUTRAS = {
         "en_parentesis": "to be confirmed with the instructor",
         "hueco": "the option the instructor indicates",
         "tras_articulo": "option the instructor indicates",
+        "sola_titulo": "To be confirmed",
+        "tras_nombre_titulo": "(to be confirmed)",
+        "en_parentesis_titulo": "to be confirmed",
+        "hueco_titulo": "option to be confirmed",
+        "codigo": "TO_BE_CONFIRMED",
     },
 }
+# «Ideas (por confirmar) (2 min):» → «Ideas (por confirmar; 2 min):».
+_PARENTESIS_SEGUIDOS_RE = re.compile(
+    r"\((por confirmar(?: con el instructor)?|to be confirmed(?: with the instructor)?)\)"
+    r"[ \t]*\((?=[^()\n]{1,60}\))"
+)
+# Fenced blocks, inline code spans and bracketed tokens, in one pass, so a blank
+# inside code is told apart from one in prose.
+_CODIGO_O_TOKEN_RE = re.compile(
+    r"(?P<valla>^[ \t]*(?P<marca>```|~~~)[^\n]*\n.*?^[ \t]*(?P=marca)[ \t]*$)"
+    r"|(?P<span>`+)(?P<cuerpo>[^`\n]+?)(?P=span)"
+    r"|\[(?P<tok>[^\[\]\n]{1,160})\]",
+    re.M | re.S,
+)
+
+
+def _es_titulo(antes: str, linea: str) -> bool:
+    """A Markdown heading, or inside a bold label such as «1. **Ideas … (2 min):**»."""
+    return bool(re.match(r"\s*#{1,6}\s", linea)) or antes.count("**") % 2 == 1
 _ARTICULOS_NEUTRO = {
     "el", "la", "los", "las", "un", "una", "unos", "unas", "su", "sus", "the", "a", "an", "its",
 }
@@ -473,6 +503,16 @@ def frase_neutra_en_contexto(texto: str, inicio: int, fin: int, idioma: str) -> 
     linea_fin = texto.find("\n", fin)
     antes = texto[linea_ini:inicio]
     despues = texto[fin:] if linea_fin < 0 else texto[fin:linea_fin]
+    titulo = _es_titulo(antes, texto[linea_ini:] if linea_fin < 0 else texto[linea_ini:linea_fin])
+    if titulo:
+        frases = {
+            **frases,
+            "sola": frases["sola_titulo"],
+            "tras_nombre": frases["tras_nombre_titulo"],
+            "en_parentesis": frases["en_parentesis_titulo"],
+            "hueco": frases["hueco_titulo"],
+            "tras_articulo": frases["hueco_titulo"],
+        }
     antes_util = re.sub(r"^\s*(?:>\s*)*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?", "", antes)
     antes_util = antes_util.replace("*", "").replace("_", "")
     despues_util = despues.replace("*", "").replace("_", "")
@@ -484,6 +524,8 @@ def frase_neutra_en_contexto(texto: str, inicio: int, fin: int, idioma: str) -> 
     if antes_util.rstrip().endswith(("(", "[")) and despues_util.lstrip().startswith((")", "]")):
         return frases["en_parentesis"]
     cola = antes_util.rstrip()
+    if titulo and cola.endswith(":"):
+        return frases["sola"]
     if not cola or cola.endswith((".", ":", "!", "?", "|", "—", "-")):
         hueco = frases["hueco"]
         return hueco[0].upper() + hueco[1:]
@@ -513,7 +555,47 @@ def _sustituir(texto: str, catalogo: dict, fila: Optional[dict], sin_relleno: li
             return frase_neutra_en_contexto(texto, coincidencia.start(), coincidencia.end(), idioma)
         return NEUTRO
 
-    return _TOKEN_RE.sub(cambio, texto)
+    if not idioma:
+        return _TOKEN_RE.sub(cambio, texto)
+
+    frases = _FRASES_NEUTRAS.get(idioma) or _FRASES_NEUTRAS["es"]
+
+    def en_codigo(coincidencia):
+        # A blank inside code becomes a placeholder, never a sentence.
+        interior = coincidencia.group(1)
+        if not es_token_de_plantilla(interior):
+            return coincidencia.group(0)
+        token = f"[{interior.strip()}]"
+        relleno = _buscar(token, fila, catalogo)
+        if relleno:
+            rellenos.append(token)
+            return relleno
+        sin_relleno.append(token)
+        return frases["codigo"]
+
+    def pieza(coincidencia):
+        if coincidencia.group("valla"):
+            return _TOKEN_RE.sub(en_codigo, coincidencia.group(0))
+        if coincidencia.group("span"):
+            cuerpo = coincidencia.group("cuerpo")
+            solo = _TOKEN_RE.fullmatch(cuerpo.strip())
+            if solo and es_token_de_plantilla(solo.group(1)):
+                token = f"[{solo.group(1).strip()}]"
+                relleno = _buscar(token, fila, catalogo)
+                if relleno:
+                    rellenos.append(token)
+                    return coincidencia.group("span") + relleno + coincidencia.group("span")
+                # «versiones exactas `[VERSION]`»: the span held only the blank,
+                # so the neutral wording is prose, without the backticks.
+                sin_relleno.append(token)
+                return frase_neutra_en_contexto(texto, coincidencia.start(), coincidencia.end(), idioma)
+            marca = coincidencia.group("span")
+            return marca + _TOKEN_RE.sub(en_codigo, cuerpo) + marca
+        # A blank in prose: ``cambio`` reads the sentence around it in ``texto``.
+        return cambio(_TOKEN_RE.match(texto, coincidencia.start()))
+
+    salida = _CODIGO_O_TOKEN_RE.sub(pieza, texto)
+    return _PARENTESIS_SEGUIDOS_RE.sub(r"(\1; ", salida)
 
 
 def _fila_local(valor: dict, fila):
