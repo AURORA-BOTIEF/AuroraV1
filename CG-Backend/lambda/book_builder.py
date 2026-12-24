@@ -1479,6 +1479,65 @@ def _variantes_de_termino(termino: str) -> list:
     return variantes
 
 
+def _primera_frase_glosario(definicion: str) -> str:
+    """The first sentence of a definition, normalized, to spot two terms with one meaning."""
+    texto = str(definicion or "").strip()
+    frase = re.split(r"(?<=[.!?])\s+", texto, maxsplit=1)[0] if texto else ""
+    return _norm_glosario(frase)
+
+
+_ARTICULOS_GLOSARIO = {"un", "una", "unos", "unas", "el", "la", "los", "las", "a", "an", "the"}
+_VERBOS_SUJETO_GLOSARIO = {"es", "son", "is", "are"}
+
+
+def _clave_de_termino(termino: str) -> str:
+    """«Volúmenes» and «volumen» share a key: the singular, without parentheses."""
+    return _variantes_de_termino(re.sub(r"\([^)]*\)", " ", str(termino or "")))[-1]
+
+
+def _sujeto_de_definicion(definicion: str) -> str:
+    """«Un volumen es un recurso…» → «volumen»: what the first sentence defines."""
+    palabras = _primera_frase_glosario(definicion).split()
+    for i, palabra in enumerate(palabras[:8]):
+        if palabra in _VERBOS_SUJETO_GLOSARIO and i:
+            sujeto = palabras[1:i] if palabras[0] in _ARTICULOS_GLOSARIO else palabras[:i]
+            return _clave_de_termino(" ".join(sujeto)) if sujeto else ""
+    return ""
+
+
+def _depurar_glosario(entries: list) -> list:
+    """One entry per meaning.
+
+    Two entries with the same first sentence keep the term that sentence defines
+    («Docker es…» keeps «Docker», not «Introducción a la Contenerización»), or the
+    shorter term. A heading-like term whose sentence defines another entry's term
+    («Almacenamiento y Redes»: «Un volumen es…» next to «Volúmenes») is dropped.
+    """
+    def preferencia(e):
+        definido = _sujeto_de_definicion(e["definition"]) == _clave_de_termino(e["term"])
+        return (0 if definido else 1, len(e["term"].split()))
+
+    por_frase = {}
+    orden = []
+    for e in entries:
+        frase = _primera_frase_glosario(e["definition"]) or id(e)
+        if frase not in por_frase:
+            orden.append(frase)
+            por_frase[frase] = e
+        elif preferencia(e) < preferencia(por_frase[frase]):
+            por_frase[frase] = e
+    unicos = [por_frase[f] for f in orden]
+
+    claves = {_clave_de_termino(e["term"]) for e in unicos}
+    resultado = []
+    for e in unicos:
+        sujeto = _sujeto_de_definicion(e["definition"])
+        if sujeto and sujeto != _clave_de_termino(e["term"]) and sujeto in claves:
+            continue
+        resultado.append(e)
+    return resultado
+
+
 def _texto_plano(linea: str) -> str:
     linea = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", linea)
     linea = re.sub(r"[*`_]+", "", linea)
@@ -1607,9 +1666,8 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
 
         # «Comunicación entre Contenedores (Bridge Networks)» repeats «Comunicación
         # entre contenedores»: the parenthesis does not make a new term.
-        def _clave(t):
-            return " ".join(re.sub(r"\([^)]*\)", " ", t).lower().split())
-        if _clave(cleaned_term) in {_clave(e["term"]) for e in entries}:
+        # «volumen» and «Volúmenes» are one term: the key is the singular form.
+        if _clave_de_termino(cleaned_term) in {_clave_de_termino(e["term"]) for e in entries}:
             return
 
         entries.append({"term": cleaned_term, "definition": cleaned_def, "fuente": fuente})
@@ -1646,7 +1704,7 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                             fuente="temario",
                         )
                 if len(entries) >= max_entries:
-                    return entries[:max_entries]
+                    return _depurar_glosario(entries)[:max_entries]
 
     # With an outline, the terms come from the outline only: its named products,
     # features and kinds of things, each defined by a sentence of the course.
@@ -1664,6 +1722,7 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
             if len(entries) >= max_entries:
                 break
         _completar_glosario(entries, sorted_modules, is_spanish, outline_data, add_entry)
+        entries = _depurar_glosario(entries)
         entries.sort(key=lambda e: e["term"].lower())
         return entries[:max_entries]
 
@@ -1680,7 +1739,7 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                     add_entry(bullet_match.group(1), bullet_match.group(2), content)
 
                 if len(entries) >= max_entries:
-                    return entries[:max_entries]
+                    return _depurar_glosario(entries)[:max_entries]
 
             # Priority 2: candidate terms from headings with contextual definition.
             for idx, line in enumerate(lines):
@@ -1691,16 +1750,17 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                     add_entry(candidate, definition, content)
 
                 if len(entries) >= max_entries:
-                    return entries[:max_entries]
+                    return _depurar_glosario(entries)[:max_entries]
 
             # Priority 3: candidate terms from bold markers inside running text.
             for candidate in re.findall(r'\*\*([^*]{2,80})\*\*', content):
                 add_entry(candidate, "", content)
 
                 if len(entries) >= max_entries:
-                    return entries[:max_entries]
+                    return _depurar_glosario(entries)[:max_entries]
 
     _completar_glosario(entries, sorted_modules, is_spanish, outline_data, add_entry)
+    entries = _depurar_glosario(entries)
     entries.sort(key=lambda e: e["term"].lower())
     return entries[:max_entries]
 
