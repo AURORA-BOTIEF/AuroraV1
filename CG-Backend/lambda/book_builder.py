@@ -1291,6 +1291,289 @@ def _es_ejemplo_de_demo(definicion: str, ejemplos: list) -> bool:
     return any(" ".join(e.lower().split()).startswith(clave) for e in ejemplos)
 
 
+# ---------------------------------------------------------------------------
+# Terms from the outline (rerun 23/12/2026, sixth run).
+#
+# Bold labels in the lessons («**Premium:** ilustra cómo…») kept entering the
+# glossary as terms with example sentences as definitions. With an outline, the
+# glossary now takes its terms from the outline only, and a term gets an entry
+# only when the course text explains it. ``GLOSSARY_TERMS_FROM=lessons`` restores
+# the earlier lesson-driven extraction.
+# ---------------------------------------------------------------------------
+
+# A sentence of the outline that forbids something does not name a course term.
+_PROHIBICION_TEMARIO_RE = re.compile(
+    r"(?i)^\s*(?:no\s+(?:usar|utilizar|se\s+debe|incluir|mencionar|recomendar)|"
+    r"evitar|prohibido|do\s+not|don'?t|never|avoid)\b"
+)
+_TOKEN_NOMBRE_RE = re.compile(r"[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñü+#\-]*|[A-Z0-9][A-Z0-9+#\-]*|\d+")
+# Capitalised words that only start a sentence or a title.
+_INICIOS_DE_FRASE = {
+    "como", "cuando", "que", "por", "para", "principios", "casos", "introduccion", "practica",
+    "modulo", "demostracion", "presentacion", "al", "el", "la", "los", "las", "un", "una",
+    "este", "esta", "estos", "estas", "en", "con", "de", "del", "mejores", "uso", "usos",
+    "how", "when", "what", "why", "the", "a", "an", "introduction", "practice", "module",
+    "demo", "lab", "using", "use", "best", "in", "with", "of", "for",
+}
+_MOD_LOWER = r"(?:de\s+(?!(?:los|las|una|unos|unas|sus)\b)[a-záéíóúñ]{3,}|[a-záéíóúñ]{3,}(?:os|as))"
+_MOD_ANY = r"(?:" + _MOD_LOWER + r"|[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)"
+# «los agentes gratuitos, de plantilla y Premium», «de agentes personalizados»
+_COORDINACION_RE = re.compile(
+    r"\b(?:los|las|unos|unas|de|sus)\s+([a-záéíóúñ]{4,}s)\s+("
+    + _MOD_ANY + r"(?:\s*,\s*" + _MOD_ANY + r")*(?:\s+y\s+" + _MOD_ANY + r")?)"
+)
+_VERBOS_DEFINICION_ES = (
+    "es", "son", "permite", "permiten", "sirve", "sirven", "ayuda", "ayudan", "consiste",
+    "consisten", "se usa", "se usan", "se utiliza", "se utilizan", "se refiere", "define",
+    "definen", "indica", "indican", "agiliza", "agilizan", "combina", "combinan", "reúne",
+    "reúnen", "analiza", "analizan", "genera", "generan", "propone", "proponen", "organiza",
+    "organizan", "produce", "producen", "prepara", "preparan", "sintetiza", "sintetizan",
+    "configura", "configuran", "crea", "crean", "mejora", "mejoran", "busca", "buscan",
+    "compara", "comparan", "resume", "resumen", "representa", "representan", "describe",
+)
+_VERBOS_DEFINICION_EN = (
+    "is", "are", "lets", "let", "allows", "allow", "helps", "help", "refers to", "consists",
+    "defines", "define", "combines", "gathers", "analyzes", "analyses", "generates", "suggests",
+    "creates", "builds", "improves", "summarizes", "compares", "represents", "describes",
+)
+
+
+def _norm_glosario(texto: str) -> str:
+    import unicodedata
+    base = unicodedata.normalize("NFD", str(texto or ""))
+    base = "".join(c for c in base if unicodedata.category(c) != "Mn").lower()
+    return re.sub(r"[^a-z0-9+#]+", " ", base).strip()
+
+
+def _textos_del_temario(temario: dict) -> list:
+    """Titles, topics, lab titles and descriptions, description and outcomes."""
+    textos = []
+    for modulo in temario.get("modules") or ():
+        if not isinstance(modulo, dict):
+            continue
+        for leccion in modulo.get("lessons") or ():
+            if isinstance(leccion, dict):
+                textos.append(leccion.get("title") or "")
+                for topico in leccion.get("topics") or ():
+                    textos.append(topico.get("title") if isinstance(topico, dict) else str(topico))
+                    for sub in (topico.get("subtopics") or ()) if isinstance(topico, dict) else ():
+                        textos.append(sub.get("title") if isinstance(sub, dict) else str(sub))
+            else:
+                textos.append(str(leccion))
+        for actividad in modulo.get("lab_activities") or ():
+            if isinstance(actividad, dict):
+                textos.append(actividad.get("title") or "")
+                textos.append(actividad.get("description") or "")
+    textos.append(temario.get("description") or "")
+    resultados = temario.get("learning_outcomes") or ()
+    textos.extend(resultados if isinstance(resultados, (list, tuple)) else [str(resultados)])
+    return [str(t) for t in textos if t]
+
+
+def _frases_del_temario(texto: str) -> list:
+    """Sentences of an outline text, without URLs, numbering or prohibitions."""
+    texto = re.sub(r"https?://\S+", " ", texto or "")
+    frases = []
+    for frase in re.split(r"(?<=[.!?:;])\s+|\s*\n\s*", texto):
+        frase = re.sub(r"^\s*(?:\d+(?:[.\-]\d+)*\.?|[-*•])\s+", "", frase).strip()
+        if frase and not _PROHIBICION_TEMARIO_RE.search(frase):
+            frases.append(frase)
+    return frases
+
+
+def _terminos_de_lecciones_en_el_temario(sorted_modules: list, temario: dict) -> list:
+    """Terms the lessons mark (bold, headings) that the outline also names.
+
+    «software libre» or «ruta absoluta» are defined in a lesson; they count as
+    outline terms when the outline text names them.
+    """
+    texto_temario = " " + " ".join(
+        _norm_glosario(f) for t in _textos_del_temario(temario) for f in _frases_del_temario(t)
+    ) + " "
+    terminos = []
+    for _, module_data in sorted_modules:
+        for lesson in (module_data or {}).get("lessons", []):
+            contenido = lesson.get("content", "")
+            candidatos = re.findall(r"\*\*([^*\n]{2,60}?)\s*:?\s*\*\*", contenido)
+            candidatos += [m.group(1) for m in re.finditer(r"(?m)^#{2,3}\s+(.+?)\s*$", contenido)]
+            for candidato in candidatos:
+                termino = clean_glossary_term(candidato.strip().rstrip(":"))
+                if not termino or len(termino.split()) > 5:
+                    continue
+                if any(f" {v} " in texto_temario for v in _variantes_de_termino(termino)):
+                    terminos.append(termino)
+    return terminos
+
+
+def _terminos_del_temario(temario: dict) -> list:
+    """Names the outline uses: products, features and named kinds of things.
+
+    Capitalised runs («Agent Builder», «Prompt Coach», «Microsoft 365 Copilot Chat»)
+    and the items of a coordinated noun phrase («los agentes gratuitos, de
+    plantilla y Premium» → «agentes gratuitos», «agentes de plantilla», «Premium»).
+    Sentences that forbid something are skipped («No usar Power Automate»).
+    """
+    vistos: dict = {}
+
+    def agregar(termino: str) -> None:
+        termino = " ".join(termino.split()).strip(" ,.;:")
+        clave = _norm_glosario(termino)
+        if len(clave) >= 3 and clave not in vistos:
+            vistos[clave] = termino
+
+    for texto in _textos_del_temario(temario):
+        for frase in _frases_del_temario(texto):
+            # Capitalised runs; the first word of a sentence is not a name by itself.
+            tokens = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"\S+", frase)]
+            corrida: list = []
+
+            def cerrar():
+                if not corrida:
+                    return
+                palabras = [p for p, _ in corrida]
+                if corrida[0][1] == 0 and _norm_glosario(palabras[0]) in _INICIOS_DE_FRASE:
+                    palabras = palabras[1:]
+                elif corrida[0][1] == 0 and len(palabras) == 1:
+                    palabras = []
+                while palabras and _norm_glosario(palabras[0]) in _INICIOS_DE_FRASE:
+                    palabras = palabras[1:]
+                if palabras and not (len(palabras) == 1 and palabras[0].isdigit()):
+                    agregar(" ".join(palabras))
+                corrida.clear()
+
+            for indice, (palabra, _, _) in enumerate(tokens):
+                limpia = palabra.strip("«»\"'()[],.;:¿?¡!")
+                if limpia and _TOKEN_NOMBRE_RE.fullmatch(limpia):
+                    corrida.append((limpia, indice))
+                    if limpia != palabra.rstrip("»\"')]") or palabra.endswith((",", ".", ";", ":")):
+                        cerrar()
+                else:
+                    cerrar()
+            cerrar()
+            for m in _COORDINACION_RE.finditer(frase):
+                cabeza = m.group(1)
+                for mod in re.split(r"\s*,\s*|\s+y\s+", m.group(2)):
+                    mod = mod.strip()
+                    if mod and mod[0].islower():
+                        agregar(f"{cabeza} {mod}")
+    return list(vistos.values())
+
+
+def _variantes_de_termino(termino: str) -> list:
+    """The term and its singular («agentes personalizados» → «agente personalizado»)."""
+    palabras = _norm_glosario(termino).split()
+    # Acronyms keep their «s»: HTTPS is not the plural of HTTP.
+    siglas = {_norm_glosario(w) for w in termino.split() if w.isupper() or any(c.isdigit() for c in w)}
+    singular = []
+    for p in palabras:
+        if p not in siglas and len(p) > 4 and p.endswith("s") and not p.endswith("ss"):
+            q = p[:-1]
+            if q.endswith("e") and len(q) > 3 and q[-2] in "rlnd":
+                q = q[:-1]
+            singular.append(q)
+        else:
+            singular.append(p)
+    variantes = [" ".join(palabras)]
+    if singular != palabras:
+        variantes.append(" ".join(singular))
+    return variantes
+
+
+def _texto_plano(linea: str) -> str:
+    linea = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", linea)
+    linea = re.sub(r"[*`_]+", "", linea)
+    return " ".join(linea.split()).strip()
+
+
+def _definicion_completa(candidato: str, is_spanish: bool) -> bool:
+    """A definition is a finished sentence: «acepta la siguiente sintaxis:» is not."""
+    return bool(candidato) and not candidato.rstrip().endswith(":") and is_valid_glossary_definition(
+        candidato, is_spanish=is_spanish
+    )
+
+
+def _definicion_desde_el_curso(termino: str, contenido: str, is_spanish: bool) -> str:
+    """A sentence of the course that explains the term, or ``""``.
+
+    In this order: a heading named after the term with its paragraph; a
+    glossary-style bullet «**Term**: definition» outside a demo section (a demo
+    shows examples); a sentence whose subject is the term followed by a
+    defining verb («La plantilla agiliza la configuración…»). Nothing is made up.
+    """
+    if not contenido or not termino:
+        return ""
+    variantes = _variantes_de_termino(termino)
+    lineas = contenido.splitlines()
+
+    # Demo sections, as line ranges.
+    en_demo = [False] * len(lineas)
+    dentro = False
+    for i, linea in enumerate(lineas):
+        if re.match(r"^#{1,3}\s", linea):
+            dentro = bool(_SECCION_DEMO_RE.match(linea))
+        en_demo[i] = dentro
+
+    # 1) Heading named after the term.
+    for i, linea in enumerate(lineas):
+        m = re.match(r"^#{2,4}\s+(.+)$", linea.strip())
+        if not m:
+            continue
+        titulo = _norm_glosario(re.sub(r"^\s*\d+(?:\.\d+)*\s*:?\s*", "", m.group(1)))
+        if not any(titulo == v or titulo.startswith(v + " ") and len(titulo.split()) <= len(v.split()) + 2 for v in variantes):
+            continue
+        for siguiente in lineas[i + 1:]:
+            s = siguiente.strip()
+            if not s or re.match(r"^###\s", s):
+                continue
+            if s.startswith(("#", "```", "---", "|", ">")) or re.match(r"^\s*[-*+]\s", s):
+                break
+            candidato = clean_glossary_definition(_primera_frase_completa(_texto_plano(s)))
+            if _definicion_completa(candidato, is_spanish):
+                return candidato
+            break
+
+    # 2) «**Term**: definition» bullet or line, outside demo sections.
+    for i, linea in enumerate(lineas):
+        if en_demo[i]:
+            continue
+        m = re.match(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)?\*\*([^*\n]{2,80}?)(?:\s*:\s*\*\*|\*\*\s*:)\s*(.{20,})$", linea)
+        if m and _norm_glosario(m.group(1)) in variantes:
+            candidato = clean_glossary_definition(_primera_frase_completa(_texto_plano(m.group(2))))
+            if _definicion_completa(candidato, is_spanish):
+                return candidato
+
+    # 3) A sentence whose subject is the term.
+    verbos = _VERBOS_DEFINICION_ES if is_spanish else _VERBOS_DEFINICION_EN
+    articulos = r"(?:el|la|los|las|un|una|unos|unas|cada)" if is_spanish else r"(?:the|a|an|each)"
+    patrones = [
+        re.compile(
+            r"^(?:" + articulos + r"\s+)?" + re.escape(v) + r"\s+(?:(?:no|tambien|solo|ya|se)\s+)?(?:"
+            + "|".join(re.escape(_norm_glosario(x)) for x in verbos) + r")\b"
+        )
+        for v in variantes
+    ]
+    for i, linea in enumerate(lineas):
+        s = linea.strip()
+        if not s or s.startswith(("#", "```", "|", ">", "[VISUAL", "- [", "* [")):
+            continue
+        s = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", s)
+        if re.match(r"^\*\*[^*\n]{1,80}\*\*\s*:|^\*\*[^*\n]{1,80}:\s*\*\*", s):
+            continue  # a bold label: step 2 decides, and only outside demos
+        for frase in re.split(r"(?<=[.!?])\s+", _texto_plano(s)):
+            if not (30 <= len(frase) <= 260):
+                continue
+            normal = _norm_glosario(frase)
+            if any(p.match(normal) for p in patrones):
+                candidato = clean_glossary_definition(frase)
+                if _definicion_completa(candidato, is_spanish):
+                    return candidato
+    return ""
+
+
+def _glosario_desde_el_temario() -> bool:
+    return os.environ.get("GLOSSARY_TERMS_FROM", "outline").strip().lower() not in ("lessons", "lecciones")
+
+
 def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries: int = 20, outline_data: dict | None = None) -> list:
     """Pares término-definición de alta confianza, anclados al temario y a las lecciones.
 
@@ -1322,8 +1605,11 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
         if _es_ejemplo_de_demo(cleaned_def, ejemplos_demo):
             return
 
-        norm = cleaned_term.lower()
-        if norm in {e["term"].lower() for e in entries}:
+        # «Comunicación entre Contenedores (Bridge Networks)» repeats «Comunicación
+        # entre contenedores»: the parenthesis does not make a new term.
+        def _clave(t):
+            return " ".join(re.sub(r"\([^)]*\)", " ", t).lower().split())
+        if _clave(cleaned_term) in {_clave(e["term"]) for e in entries}:
             return
 
         entries.append({"term": cleaned_term, "definition": cleaned_def, "fuente": fuente})
@@ -1361,6 +1647,25 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                         )
                 if len(entries) >= max_entries:
                     return entries[:max_entries]
+
+    # With an outline, the terms come from the outline only: its named products,
+    # features and kinds of things, each defined by a sentence of the course.
+    if temario.get("modules") and _glosario_desde_el_temario():
+        contenido_curso = "\n\n".join(
+            leccion.get('content', '')
+            for _, module_data in sorted_modules
+            for leccion in (module_data or {}).get('lessons', [])
+        )
+        terminos = _terminos_del_temario(temario) + _terminos_de_lecciones_en_el_temario(sorted_modules, temario)
+        for termino in terminos:
+            definicion = _definicion_desde_el_curso(termino, contenido_curso, is_spanish)
+            if definicion:
+                add_entry(termino, definicion, "", fuente="temario")
+            if len(entries) >= max_entries:
+                break
+        _completar_glosario(entries, sorted_modules, is_spanish, outline_data, add_entry)
+        entries.sort(key=lambda e: e["term"].lower())
+        return entries[:max_entries]
 
     for _, module_data in sorted_modules:
         for lesson in module_data.get('lessons', []):

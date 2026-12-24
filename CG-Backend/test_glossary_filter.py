@@ -107,9 +107,21 @@ def test_glossary_min_terms_cero_solo_filtra():
     os.environ["GLOSSARY_MIN_TERMS"] = "0"
     try:
         entradas = bb.extract_glossary_entries(_modulos(), True, max_entries=80, outline_data=_temario())
+        os.environ["GLOSSARY_TERMS_FROM"] = "lessons"
+        de_lecciones = bb.extract_glossary_entries(_modulos(), True, max_entries=80, outline_data=_temario())
     finally:
         os.environ.pop("GLOSSARY_MIN_TERMS", None)
-    assert entradas == []
+        os.environ.pop("GLOSSARY_TERMS_FROM", None)
+    assert de_lecciones == []
+    # Since 23/12/2026 the terms come from the outline: the names it uses that the
+    # lessons explain (Microsoft Teams, SharePoint…). No lesson title fills a floor.
+    titulos = {
+        bb._termino_del_temario(l["title"])
+        for m in _temario()["course"]["modules"]
+        for l in m.get("lessons") or ()
+    }
+    assert not [e for e in entradas if e["term"] in titulos], entradas
+    assert all(e["fuente"] == "temario" for e in entradas), entradas
 
 
 def test_si_las_lecciones_ya_dan_terminos_el_respaldo_no_agrega_nada():
