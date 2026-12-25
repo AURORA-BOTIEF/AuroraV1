@@ -119,6 +119,17 @@ _MARCADORES = (
     "REGION POR",
     "RESULTADO POR",
     "EVIDENCIA POR",
+    # Planner wording seen in run 11 (25/12/2026): «[VERSIÓN NO PUBLICADA PARA
+    # FIJACIÓN POR EL CLIENTE]» reached the Setup Guide and two labs.
+    "NO PUBLICADA",
+    "PARA FIJACION",
+    "POR FIJAR",
+    "POR INDICAR",
+    "POR ESTABLECER",
+    "A CONFIRMAR",
+    "A DEFINIR",
+    "TO BE CONFIRMED",
+    "TO BE DEFINED",
 )
 _EXACTOS = {"ENLACE", "V1.0"}
 

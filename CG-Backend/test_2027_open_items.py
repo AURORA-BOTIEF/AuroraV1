@@ -208,6 +208,36 @@ def test_una_mencion_condicional_al_lab_anterior_no_es_dependencia():
     assert "alta" in [r["confianza"] for r in rc.referencias_a_labs_anteriores(real, 1, orden)]
 
 
+def test_el_corchete_del_planificador_para_la_version_se_neutraliza():
+    """Run 11: «[VERSIÓN NO PUBLICADA PARA FIJACIÓN POR EL CLIENTE]» reached two labs."""
+    sys.path.insert(0, os.path.join(_LAMBDA, "strands_lab_writer"))
+    import template_tokens as tt
+    assert tt.es_token_de_plantilla("VERSIÓN NO PUBLICADA PARA FIJACIÓN POR EL CLIENTE")
+    assert not tt.es_token_de_plantilla("LAB 01-00-02")
+    md = ("## Entorno\n\n| Tecnología | Versión |\n|---|---|\n"
+          "| Copilot Chat | Servicio web administrado; [VERSIÓN NO PUBLICADA PARA FIJACIÓN POR EL CLIENTE] |\n")
+    limpio, _resumen = tt.sanear_markdown(md)
+    assert "NO PUBLICADA" not in limpio and "[" not in limpio, limpio
+    copias = [open(os.path.join(_LAMBDA, d, "template_tokens.py"), encoding="utf-8").read()
+              for d in ("", "setup_guide_builder", "strands_lab_planner", "strands_lab_writer")]
+    assert len(set(copias)) == 1
+
+
+def test_una_etiqueta_en_negrita_declara_un_archivo_de_datos():
+    import datos_ficticios as df
+    md = ("# Lab\n\n### Anexo (datos ficticios)\n\n**Nota del Día 1:** Plan: 120 MWh.\n\n"
+          "**Libro `Generacion_demo.xlsx`:**\n\n| Día | Plan (MWh) |\n|---|---:|\n| Día 1 | 120 |\n\n"
+          "## Instrucciones\n")
+    archivos = df.extraer_archivos(md)
+    assert [a["nombre"] for a in archivos] == ["Generacion_demo.xlsx"]
+    assert "Descargar: [Generacion_demo.xlsx](datos/Generacion_demo.xlsx)" in df.enlazar_descargas(md, archivos, "datos")
+    os.environ["LAB_DATA_BOLD_LABELS"] = "0"
+    try:
+        assert df.extraer_archivos(md) == []
+    finally:
+        del os.environ["LAB_DATA_BOLD_LABELS"]
+
+
 # --- 3. Demo duration once -------------------------------------------------------
 
 _DEMO = """## Objetivos

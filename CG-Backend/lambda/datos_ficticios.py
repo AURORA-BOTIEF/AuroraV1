@@ -35,6 +35,9 @@ _ANEXO_RE = re.compile(
 _ENCABEZADO_RE = re.compile(r"^(?P<nivel>#{1,6})\s+(?P<texto>.+?)\s*$", re.MULTILINE)
 _NOMBRE_RE = re.compile(r"[«\"“`]([^«»\"“”`]+?\.(xlsx|csv|txt|md|json|ya?ml))[»\"”`]", re.IGNORECASE)
 _HOJA_RE = re.compile(r"(?:tabla|hoja|sheet|table)\s+[«\"“`]([^«»\"“”`]+)[»\"”`]", re.IGNORECASE)
+# A whole line in bold works as a subheading: «**Libro `Generacion_demo.xlsx`:**»
+# (run 11, 25/12/2026). ``LAB_DATA_BOLD_LABELS=0`` reads subheadings only.
+_ETIQUETA_RE = re.compile(r"^\*\*(?P<texto>[^*\n]+?)\*\*\s*:?\s*$", re.MULTILINE)
 _BLOQUE_RE = re.compile(r"```[^\n]*\n(.*?)\n\s*```", re.DOTALL)
 _MAX_ARCHIVOS = 12
 _MAX_BYTES = 200_000
@@ -179,6 +182,8 @@ def extraer_archivos(md: str) -> list[dict]:
     inicio, fin = tramo
     anexo = md[inicio:fin]
     encabezados = list(_ENCABEZADO_RE.finditer(anexo))[1:]
+    if os.environ.get("LAB_DATA_BOLD_LABELS") != "0":
+        encabezados = sorted(encabezados + list(_ETIQUETA_RE.finditer(anexo)), key=lambda m: m.start())
     archivos: list[dict] = []
     vistos: set[str] = set()
     for i, enc in enumerate(encabezados):
