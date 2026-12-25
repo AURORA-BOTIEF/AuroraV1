@@ -3445,6 +3445,14 @@ _PROHIBICION_RE = re.compile(
     r"|\bno\s+incluir\s+(?P<b>[^.\n;]{4,140})"
     r"|\bno\s+incluya(?:n|s)?\s+(?P<c>[^.\n;]{4,140})"
     r"|\bno\s+recomend\w*\s+(?P<d>[^.\n;]{4,140})"
+    # «No usar Power Automate en este curso.» (run 10, 25/12/2026) and English.
+    r"|\bno\s+(?:usar|utilizar|emplear)\s+(?P<e>[^.\n;]{4,140})"
+    r"|\b(?:do\s+not|don't)\s+(?:use|include|recommend)\s+(?P<f>[^.\n;]{4,140})"
+)
+# «… en este curso», «… durante la práctica»: where the rule applies, not what it forbids.
+_AMBITO_PROHIBICION_RE = re.compile(
+    r"(?i)\s+(?:en|durante|dentro\s+de|in|during)\s+(?:este|esta|el|la|los|las|this|the)\s+"
+    r"(?:curso|taller|charla|sesi[oó]n|pr[aá]ctica|laboratorio|m[oó]dulo|course|workshop|lab|session)\b.*$"
 )
 _NOMBRE_COMA_ROL_RE = re.compile(
     r"(?P<nombre>[A-ZÁÉÍÓÚÜÑ][\wÁÉÍÓÚÜÑáéíóúüñ&'-]*"
@@ -3661,7 +3669,7 @@ def _en_frase_prohibitiva(texto: str, posicion: int) -> bool:
 
 def _objetos_de_prohibicion(bruto: str) -> list[str]:
     objetos = []
-    for parte in re.split(r"\s+ni\s+", _sin_adornos(bruto or "")):
+    for parte in re.split(r"\s+ni\s+", _AMBITO_PROHIBICION_RE.sub("", _sin_adornos(bruto or ""))):
         parte = re.sub(
             r"(?i)^(el|la|los|las|un|una|unos|unas|de|del)\s+", "", parte
         ).strip(" \t.:;")
@@ -4080,7 +4088,17 @@ def auditar_anclajes(
         return []
     prosa_norm = normalizar(prosa)
     hallazgos: list[dict] = []
+    # «No usar Power Automate en este curso»: a forbidden tool is not a name the
+    # guide must use (run 10 held a lab for «Power Automate … sustituye por
+    # Ideas»). The prohibition check below still applies to it.
+    # ``A2E_PROHIBITED_REQUIRED=1`` keeps requiring it.
+    prohibidos = (
+        [normalizar(p["texto"]) for p in anclajes["prohibiciones"]]
+        if os.environ.get("A2E_PROHIBITED_REQUIRED") != "1" else []
+    )
     for entidad in anclajes["entidades"]:
+        if prohibidos and any(_aparece(texto_p, entidad["nombre"]) for texto_p in prohibidos):
+            continue
         if _aparece(prosa_norm, entidad["nombre"]):
             continue
         if _alias_presente(texto or "", entidad["nombre"]):
@@ -4655,6 +4673,12 @@ _DEPENDENCIA_ANTERIOR_RE = re.compile(
     r"output|outputs|created|built|continue from|reuse)\b"
 )
 
+_CONDICIONAL_RE = re.compile(
+    r"(?i)\b(?:si\s+(?:los|las|lo|la)\s+hay|si\s+(?:existe|existen|queda|quedan)|si\s+todav[ií]a\s+"
+    r"(?:existe|existen|queda|quedan)|en\s+caso\s+de\s+que\s+(?:existan?|queden?)|if\s+any|if\s+present)\b"
+)
+
+
 def referencias_a_labs_anteriores(
     texto: str, posicion: int, orden: list[str]
 ) -> list[dict]:
@@ -4698,6 +4722,10 @@ def referencias_a_labs_anteriores(
         vistos.add(clave)
         frase = frase_de(coincidencia.start(), coincidencia.end())
         dependencia = bool(_DEPENDENCIA_ANTERIOR_RE.search(frase))
+        # «Los contenedores de la práctica anterior, si los hay, figuran como Exited»
+        # works with or without them: context, not a dependency (Docker run 4).
+        if dependencia and _CONDICIONAL_RE.search(frase) and os.environ.get("B9_CONDITIONAL_OK") != "0":
+            dependencia = False
         hallados.append(
             {
                 "valor": valor,

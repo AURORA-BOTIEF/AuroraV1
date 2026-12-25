@@ -168,6 +168,46 @@ def test_las_dos_copias_de_referent_check_son_iguales():
         assert a.read() == b.read()
 
 
+_TEMARIO_PROHIBE = """course:
+  description: Optimiza actividades de Generadora Metropolitana con Copilot Chat. No usar Power Automate
+    en este curso.
+"""
+
+
+def test_no_usar_en_este_curso_es_una_prohibicion():
+    prohibiciones = [p["texto"] for p in rc.extraer_anclajes(_TEMARIO_PROHIBE)["prohibiciones"]]
+    assert prohibiciones == ["Power Automate"], prohibiciones
+    usa = "# Lab\n\nEn Generadora Metropolitana, abre Power Automate y crea un flujo con Copilot Chat.\n"
+    hallazgos = rc.auditar_anclajes(_TEMARIO_PROHIBE, usa, "Copilot Chat")
+    assert [h["detalle"] for h in hallazgos] == ["prohibicion"], hallazgos
+    assert "Do not use" not in str(rc.extraer_anclajes("course:\n  description: Do not use Power Automate in this course.\n"))
+    assert [p["texto"] for p in rc.extraer_anclajes(
+        "course:\n  description: Do not use Power Automate in this course.\n")["prohibiciones"]] == ["Power Automate"]
+
+
+def test_una_herramienta_prohibida_no_se_exige_ni_se_da_por_sustituida():
+    """Run 10 held lab 3 for «Power Automate … lo sustituye por Ideas»."""
+    guia = ("# Demo\n\nEn Generadora Metropolitana, el agente Ideas propone tres temas "
+            "y Prompt Coach mejora la instrucción con Copilot Chat.\n")
+    assert rc.auditar_anclajes(_TEMARIO_PROHIBE, guia, "Copilot Chat") == []
+    os.environ["A2E_PROHIBITED_REQUIRED"] = "1"
+    try:
+        # Old behaviour: the forbidden tool is still asked for.
+        assert any("Power Automate" in h["valor"] and h.get("detalle") != "prohibicion"
+                   for h in rc.auditar_anclajes(_TEMARIO_PROHIBE, guia, "Copilot Chat"))
+    finally:
+        del os.environ["A2E_PROHIBITED_REQUIRED"]
+
+
+def test_una_mencion_condicional_al_lab_anterior_no_es_dependencia():
+    orden = ["01-00-01", "02-00-01"]
+    condicional = ("## Paso 1\n\n**Salida esperada:** Los contenedores de NGINX de la práctica anterior, "
+                   "si los hay, figuran como `Exited`.\n")
+    real = "## Paso 1\n\nUsa el archivo creado en la práctica anterior para construir la imagen.\n"
+    assert [r["confianza"] for r in rc.referencias_a_labs_anteriores(condicional, 1, orden)] == ["baja"]
+    assert "alta" in [r["confianza"] for r in rc.referencias_a_labs_anteriores(real, 1, orden)]
+
+
 # --- 3. Demo duration once -------------------------------------------------------
 
 _DEMO = """## Objetivos
