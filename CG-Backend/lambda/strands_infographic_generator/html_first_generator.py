@@ -2541,6 +2541,21 @@ def _first_table_column(section_text: str) -> List[str]:
     return cells
 
 
+# «**Duración estimada: 2 minutos.**», «Tiempo estimado: 5 min.», «Estimated duration: 3 minutes.»
+_FRASE_DURACION_RE = re.compile(
+    r"^\s*(?:\*\*|__)?\s*(?:duraci[oó]n|tiempo|estimated\s+(?:duration|time)|duration|time)"
+    r"(?:\s+(?:estimad[ao]|aproximad[ao]|total))?\s*:\s*[^.\n]*?\d[^.\n]*?(?:\.|$)\s*(?:\*\*|__)?\s*",
+    re.IGNORECASE,
+)
+
+
+def _sin_frase_de_duracion(texto: str) -> str:
+    """Remove a leading duration sentence; ``DEMO_DURATION_ONCE=0`` keeps it."""
+    if os.environ.get("DEMO_DURATION_ONCE", "1") == "0":
+        return texto
+    return _FRASE_DURACION_RE.sub("", texto or "", count=1).strip()
+
+
 def create_demo_slides_from_content(lesson: Dict, is_spanish: bool, slide_counter: int) -> List[Dict]:
     """One activity slide for an instructor demo: objectives, what is shown, duration, guide.
 
@@ -2590,9 +2605,16 @@ def create_demo_slides_from_content(lesson: Dict, is_spanish: bool, slide_counte
                        "items": items})
     minutes = _extract_duration_minutes(lesson, content)
     if minutes is not None:
+        # The slide shows the time once, in its own line: drop a duration
+        # sentence the guide text already starts with («Duración estimada: 2 minutos.»).
+        for block in blocks:
+            limpios = [_sin_frase_de_duracion(x) for x in block.get("items") or []]
+            block["items"] = [x for x in limpios if x]
+        blocks = [b for b in blocks if b.get("items")]
         blocks.append({"type": "bullets", "heading": "",
                        "items": [f"{'Tiempo estimado' if is_spanish else 'Estimated time'}: "
                                  f"{_format_duration(minutes, is_spanish)}"]})
+    title_notes = title.rstrip(' .')
     return [{
         "slide_number": slide_counter,
         "title": title,
@@ -2600,9 +2622,9 @@ def create_demo_slides_from_content(lesson: Dict, is_spanish: bool, slide_counte
         "layout": "lab-intro",
         "activity_kind": "demo",
         "content_blocks": blocks,
-        "notes": (f"Demostración del instructor: {title}. Los participantes observan; "
+        "notes": (f"Demostración del instructor: {title_notes}. Los participantes observan; "
                   "los pasos están en la Guía de Laboratorio." if is_spanish else
-                  f"Instructor demo: {title}. Participants watch; steps are in the Lab Guide."),
+                  f"Instructor demo: {title_notes}. Participants watch; steps are in the Lab Guide."),
     }]
 
 
