@@ -335,6 +335,59 @@ _ANEXO_TITULO_RE = re.compile(
 )
 
 
+def quitar_subtitulos_vacios_del_anexo(markdown: str) -> tuple:
+    """Drop annex subheadings with nothing under them.
+
+    The ninth THOR run (24/12/2026) left «#### Ficha para el agente — Cierre
+    semanal» and «#### Hilo y transcripción de muestra» with no content: the
+    writer named the material and never wrote it. A subheading is empty when no
+    text, table or code sits under it before the next heading of the same or a
+    higher level. Only headings inside an annex are touched. Run it before
+    ``quitar_anexo_vacio`` so an annex left with nothing is dropped too.
+    ``LAB_KEEP_EMPTY_ANNEX=1`` keeps them. Returns ``(texto, cambios)``.
+    """
+    texto = markdown or ""
+    if os.environ.get("LAB_KEEP_EMPTY_ANNEX") == "1" or not re.search(r"(?im)^#{2,6}\s+(?:\*\*)?ann?ex", texto):
+        return texto, 0
+    lineas = texto.split("\n")
+    encabezados = []  # (indice, nivel) fuera de vallas
+    en_valla = False
+    for i, linea in enumerate(lineas):
+        if _es_valla(linea):
+            en_valla = not en_valla
+            continue
+        if en_valla:
+            continue
+        m = re.match(r"^(#{1,6})\s", linea.strip())
+        if m:
+            encabezados.append((i, len(m.group(1))))
+    borrar = set()
+    nivel_anexo = None
+    for pos, (i, nivel) in enumerate(encabezados):
+        if _ANEXO_TITULO_RE.match(lineas[i].strip()):
+            nivel_anexo = nivel
+            continue
+        if nivel_anexo is None or nivel <= nivel_anexo:
+            nivel_anexo = None
+            continue
+        # Content before the next heading of the same or a higher level.
+        fin = len(lineas)
+        for j, otro in encabezados[pos + 1:]:
+            if otro <= nivel:
+                fin = j
+                break
+        cuerpo = [
+            l for l in lineas[i + 1:fin]
+            if l.strip() and not re.match(r"^#{1,6}\s", l.strip())
+        ]
+        if not cuerpo:
+            borrar.add(i)
+    if not borrar:
+        return texto, 0
+    salida = [l for i, l in enumerate(lineas) if i not in borrar]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(salida)), len(borrar)
+
+
 def quitar_anexo_vacio(markdown: str) -> tuple:
     """Drop an annex heading with nothing under it.
 

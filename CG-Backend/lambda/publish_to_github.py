@@ -524,6 +524,34 @@ def build_setup_guide_markdown(bucket, project_folder, outline, module_index, re
     return "".join(parts)
 
 
+def attach_lab_data_files(markdown_text, lab, chapter_files):
+    """Turn the lab's fictitious-data appendix into files under CapituloXX/datos/.
+
+    Adds a download link under each file's heading. Two labs that declare the
+    same name with different content get the lab number in the second name.
+    A failure leaves the lab text as it was. LAB_DATA_FILES=0 skips it.
+    """
+    try:
+        import datos_ficticios
+
+        files = datos_ficticios.extraer_archivos(markdown_text)
+        if not files:
+            return markdown_text
+        for item in files:
+            name = item["nombre"]
+            previous = chapter_files.get(name)
+            if previous is not None and previous != item["contenido"]:
+                stem, dot, ext = name.rpartition(".")
+                name = f"{stem} ({lab.get('lesson', 0):02d}-{lab.get('lab', 0):02d}).{ext}" if dot else name
+                item["nombre"] = name
+            chapter_files[name] = item["contenido"]
+        spanish = not re.search(r"^#+\s+(?:Step|Appendix|Annex)\b", markdown_text, re.IGNORECASE | re.MULTILINE)
+        return datos_ficticios.enlazar_descargas(markdown_text, files, "datos", en_espanol=spanish)
+    except Exception as exc:
+        print(f"Sample data files skipped: {exc}")
+        return markdown_text
+
+
 def normalize_lab_markdown(markdown_text):
     lines = markdown_text.splitlines()
     for idx, line in enumerate(lines):
@@ -641,8 +669,10 @@ def lambda_handler(event, context):
             chapter_dir = f"Capitulo{module_number:02d}"
             parts = []
             module_index[module_number] = []
+            chapter_files = {}
             for lab in labs:
                 content = normalize_lab_markdown(read_s3_text(bucket, lab["key"]))
+                content = attach_lab_data_files(content, lab, chapter_files)
                 parts.append(content)
                 summary = parse_lab_summary(
                     content,
@@ -664,6 +694,18 @@ def lambda_handler(event, context):
                 if outline_meta.get("duration"):
                     summary["duration"] = outline_meta["duration"]
                 module_index[module_number].append(summary)
+            for file_name, file_bytes in chapter_files.items():
+                try:
+                    put_file(
+                        org,
+                        repo_name,
+                        f"{chapter_dir}/datos/{file_name}",
+                        file_bytes,
+                        token,
+                        f"docs: sample data {file_name}",
+                    )
+                except Exception as data_exc:
+                    print(f"Sample data file {file_name} not published: {data_exc}")
             chapter_md = "\n\n---\n\n".join(parts) + "\n"
             put_file(
                 org,
