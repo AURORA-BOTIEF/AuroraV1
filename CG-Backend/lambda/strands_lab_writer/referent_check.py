@@ -4187,22 +4187,127 @@ def _titulo_util(nombre: str) -> str:
     return " ".join(tokens)
 
 
+# A YAML key line («  - title: …», «description: …») or a list item.
+_YAML_CLAVE_RE = re.compile(r"^\s*(?:-\s+)?[A-Za-z_][\w-]*\s*:(?:\s|$)")
+_YAML_LISTA_RE = re.compile(r"^\s*-\s")
+# Course, module, lesson and topic titles are headings, not scenario names.
+_YAML_TITULO_RE = re.compile(r"^\s*(?:-\s+)?(?:title|titulo|título|name|nombre)\s*:", re.IGNORECASE)
+
+
+def _desplegar_lineas(texto: str) -> list:
+    """Join the lines YAML folds, so a name never depends on where a line wraps.
+
+    A line deeper than the key it follows continues that key's value when the
+    key already holds text on its own line: YAML cannot nest a key under a
+    scalar, so «esperado: Asistente…» there is prose, not a key. For «- key:»
+    the key starts two columns after the dash. ``A2E_UNFOLD=0`` keeps raw lines.
+    """
+    lineas = (texto or "").splitlines()
+    if os.environ.get("A2E_UNFOLD", "1") == "0":
+        return lineas
+    salida: list = []
+    base = None  # column where the current key starts, when it holds an inline value
+    for linea in lineas:
+        if not linea.strip():
+            salida.append(linea)
+            base = None
+            continue
+        sangria = len(linea) - len(linea.lstrip())
+        if salida and base is not None and sangria > base and not linea.lstrip().startswith("#"):
+            salida[-1] = salida[-1].rstrip() + " " + linea.strip()
+            continue
+        salida.append(linea)
+        clave = _YAML_CLAVE_RE.match(linea)
+        if clave:
+            valor = linea[clave.end():].strip()
+            inicio_clave = sangria + (2 if _YAML_LISTA_RE.match(linea) else 0)
+            base = inicio_clave if valor and valor not in ("|", ">", "|-", ">-") else None
+        elif _YAML_LISTA_RE.match(linea):
+            base = sangria
+        else:
+            base = None
+    return salida
+
+
+# Licence tiers and editions: «Copilot Básico o Premium» is Copilot, not a
+# product called «Copilot Básico».
+_NIVELES_DE_LICENCIA = frozenset({
+    "basico", "basica", "premium", "estandar", "standard", "gratuito", "gratuita", "free",
+    "pro", "plus", "business", "enterprise", "empresarial", "personal", "familia", "family",
+    "e3", "e5", "f3",
+})
+
+
+def _sin_nivel_de_licencia(frase: str) -> str:
+    """Drop trailing licence tiers after a product name (``A2E_TIERS=0`` keeps them)."""
+    if not frase or os.environ.get("A2E_TIERS", "1") == "0":
+        return frase
+    tokens = frase.split()
+    recortado = list(tokens)
+    while len(recortado) > 1 and normalizar(recortado[-1]) in _NIVELES_DE_LICENCIA:
+        recortado.pop()
+    if len(recortado) < len(tokens) and _es_producto(recortado):
+        return " ".join(recortado)
+    return frase
+
+
+_EJEMPLO_PREVIO_RE = re.compile(r"(?:por\s+ejemplo|for\s+example|p\.\s*ej\.|e\.\s*g\.|como\s+ejemplo)[\s,:]*$", re.IGNORECASE)
+
+
+def _nombre_de_ejemplo(linea: str, inicio: int) -> bool:
+    """«un agente denominado, por ejemplo, Asistente de Vinculación CIBEST» is an example name.
+
+    The outline suggests it; the lab may choose another. ``A2E_EXAMPLE_NAMES=1``
+    locks it as before.
+    """
+    if os.environ.get("A2E_EXAMPLE_NAMES") == "1":
+        return False
+    return bool(_EJEMPLO_PREVIO_RE.search(linea[max(0, inicio - 30):inicio]))
+
+
+def _partes_de_lista(frase: str) -> list:
+    """«Ideas y Prompt Coach» names two things; «Básico y Premium» names none.
+
+    A phrase joined by y/o/and/or is split, and only parts of two or more
+    words stay (single words such as «Básico» or «Ideas» are too generic to
+    lock). ``A2E_SPLIT_LISTS=0`` keeps the phrase whole.
+    """
+    if os.environ.get("A2E_SPLIT_LISTS", "1") == "0":
+        return [frase]
+    partes = [p.strip() for p in re.split(r"\s+(?:y|e|o|u|and|or)\s+", frase or "") if p.strip()]
+    if len(partes) < 2:
+        return [frase]
+    return [p for p in partes if len(p.split()) >= 2]
+
+
 def _escanear_sin_etiqueta(texto: str, bolsa: dict) -> None:
-    """Lock unlabeled syllabus names. Headings and example countries stay out."""
-    for linea in texto.splitlines():
+    """Lock unlabeled syllabus names. Headings and example countries stay out.
+
+    Titles (``title:`` lines) only contribute product names: a title such as
+    «Almacenamiento y Redes» or «Aprovecha Microsoft 365 Copilot…» is not a
+    scenario name. ``A2E_TITLE_NAMES=1`` restores the old behaviour.
+    """
+    solo_productos_en_titulos = os.environ.get("A2E_TITLE_NAMES") != "1"
+    for linea in _desplegar_lineas(texto):
         if linea.lstrip().startswith("#"):
             continue
-        for match in _MAYUSCULAS_RE.finditer(linea):
-            _añadir_entidad(bolsa, match.group(1), "organizacion", match.start(), True)
+        es_titulo = solo_productos_en_titulos and bool(_YAML_TITULO_RE.match(linea))
+        if not es_titulo:
+            for match in _MAYUSCULAS_RE.finditer(linea):
+                _añadir_entidad(bolsa, match.group(1), "organizacion", match.start(), True)
         for match in _TITULO_RE.finditer(linea):
-            frase = _titulo_util(match.group(1))
+            frase = _sin_nivel_de_licencia(_titulo_util(match.group(1)))
             if not frase:
                 continue
             if _es_producto(frase.split()):
-                for trozo in re.split(r"\s+(?:y|e|and)\s+", frase):
+                for trozo in re.split(r"\s+(?:y|e|o|u|and|or)\s+", frase):
                     _añadir_producto(bolsa, trozo.strip(), match.start())
-            else:
-                _añadir_entidad(bolsa, frase, "entidad", match.start(), True)
+            elif not es_titulo and not _nombre_de_ejemplo(linea, match.start()):
+                for trozo in _partes_de_lista(frase):
+                    if _es_producto(trozo.split()):
+                        _añadir_producto(bolsa, trozo, match.start())
+                    else:
+                        _añadir_entidad(bolsa, trozo, "entidad", match.start(), True)
     for lugar in _LUGARES:
         for match in re.finditer(r"\b" + re.escape(lugar) + r"\b", texto):
             if _ventana_de_ejemplo(texto, match.start()):

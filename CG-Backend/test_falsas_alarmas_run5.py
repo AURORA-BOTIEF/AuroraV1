@@ -145,10 +145,25 @@ def test_a2e_solo_pide_los_nombres_de_la_entrada_del_lab():
     assert _altas_a2e(_TEMARIO, _LAB_2, rc.temario_del_laboratorio(_PLAN_2)) == []
 
 
+# Since 25/12/2026 licence tiers («Básico y Premium») are not names (see
+# test_2027_open_items.py), so the lab-only name here is an agent.
+_TEMARIO_AGENTE = _TEMARIO.replace(
+    "con el licenciamiento Básico y Premium.'", "con el agente Prompt Coach.'"
+).replace("con licenciamiento Básico y Premium.", "con el agente Prompt Coach.")
+_PLAN_2_AGENTE = {
+    **_PLAN_2,
+    "lab_title": _PLAN_2["lab_title"].replace("con el licenciamiento Básico y Premium", "con el agente Prompt Coach"),
+    "outline_description": _PLAN_2["outline_description"].replace(
+        "con licenciamiento Básico y Premium", "con el agente Prompt Coach"),
+}
+
+
 def test_a2e_sigue_pidiendo_el_nombre_propio_del_lab():
-    sin_licencias = _LAB_2.replace("con los perfiles Básico y Premium\nvalidados", "con dos perfiles\nvalidados")
-    hallazgos = _altas_a2e(_TEMARIO, sin_licencias, rc.temario_del_laboratorio(_PLAN_2))
-    assert any("Básico y Premium" in h for h in hallazgos), hallazgos
+    hallazgos = _altas_a2e(_TEMARIO_AGENTE, _LAB_2, rc.temario_del_laboratorio(_PLAN_2_AGENTE))
+    assert any("Prompt Coach" in h for h in hallazgos), hallazgos
+    con_agente = _LAB_2.replace("y compara qué acciones", "con el agente Prompt Coach, y compara qué acciones")
+    assert not any("Prompt Coach" in h for h in _altas_a2e(
+        _TEMARIO_AGENTE, con_agente, rc.temario_del_laboratorio(_PLAN_2_AGENTE)))
 
 
 def test_a2e_los_nombres_del_curso_siguen_valiendo_para_todos_los_labs():
@@ -167,11 +182,14 @@ def test_a2e_sin_modulos_en_el_temario_usa_todo_el_temario():
 
 
 def test_a2e_sin_entrada_del_lab_o_con_el_interruptor_usa_todo_el_temario():
-    completo = _altas_a2e(_TEMARIO, _LAB_1)
-    assert any("Básico y Premium" in h for h in completo), completo
-    assert _altas_a2e(_TEMARIO, _LAB_1, "") == completo
+    completo = _altas_a2e(_TEMARIO_AGENTE, _LAB_1)
+    assert any("Prompt Coach" in h for h in completo), completo
+    assert _altas_a2e(_TEMARIO_AGENTE, _LAB_1, "") == completo
     with _Entorno(A2E_LAB_SCOPE="0"):
-        assert _altas_a2e(_TEMARIO, _LAB_1, rc.temario_del_laboratorio(_PLAN_1)) == completo
+        assert _altas_a2e(_TEMARIO_AGENTE, _LAB_1, rc.temario_del_laboratorio(_PLAN_1)) == completo
+    # With the lab's own entry, the other lab's agent is not asked for.
+    assert not any("Prompt Coach" in h for h in _altas_a2e(
+        _TEMARIO_AGENTE, _LAB_1, rc.temario_del_laboratorio(_PLAN_1)))
 
 
 _TEMARIO_CON_PROHIBICION = _TEMARIO.replace(
