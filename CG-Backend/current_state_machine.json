@@ -325,7 +325,8 @@
         "manual_text_s3_key.$": "$.manual_text_s3_key",
         "failed_lab_ids.$": "$.all_lab_batches_results[*].failed_lab_ids[*]",
         "placeholders.$": "$.all_lab_batches_results[*].placeholders[*]",
-        "models_used.$": "$.all_lab_batches_results[*].models_used"
+        "models_used.$": "$.all_lab_batches_results[*].models_used",
+        "lab_template_token_counts.$": "$.all_lab_batches_results[*].template_token_counts"
       },
       "Type": "Pass"
     },
@@ -406,6 +407,7 @@
         "failed_lab_ids.$": "$.all_lab_batches_results[*].failed_lab_ids[*]",
         "placeholders.$": "$.all_lab_batches_results[*].placeholders[*]",
         "models_used.$": "$.all_lab_batches_results[*].models_used",
+        "lab_template_token_counts.$": "$.all_lab_batches_results[*].template_token_counts",
         "master_plan_key.$": "$.master_lab_plan_result.Payload.master_plan_key",
         "outline_s3_key.$": "$.outline_s3_key",
         "manual_text_s3_key.$": "$.manual_text_s3_key",
@@ -1678,7 +1680,8 @@
               "labs_needing_review.$": "$.lab_result.Payload.labs_needing_review",
               "failed_lab_ids.$": "$.lab_result.Payload.failed_lab_ids",
               "placeholders.$": "$.lab_result.Payload.placeholders",
-              "models_used.$": "$.lab_result.Payload.models_used"
+              "models_used.$": "$.lab_result.Payload.models_used",
+              "template_token_counts.$": "$.lab_result.Payload.template_token_counts"
             },
             "Type": "Pass"
           },
@@ -1780,7 +1783,8 @@
               "labs_needing_review.$": "$.lab_result.Payload.labs_needing_review",
               "failed_lab_ids.$": "$.lab_result.Payload.failed_lab_ids",
               "placeholders.$": "$.lab_result.Payload.placeholders",
-              "models_used.$": "$.lab_result.Payload.models_used"
+              "models_used.$": "$.lab_result.Payload.models_used",
+              "template_token_counts.$": "$.lab_result.Payload.template_token_counts"
             },
             "Type": "Pass"
           },

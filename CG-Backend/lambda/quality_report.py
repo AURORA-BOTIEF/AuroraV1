@@ -175,6 +175,14 @@ def _sumar_tokens(nodo, acum: dict, vistos: set) -> None:
         if isinstance(cuentas, dict) and ("filled" in cuentas or "neutralized" in cuentas):
             acum["filled"] += int(cuentas.get("filled") or 0)
             acum["neutralized"] += int(cuentas.get("neutralized") or 0)
+        # One count per lab batch, collected by CombineLabResults (the writer
+        # neutralizes each lab; the lab guide builder then finds nothing left).
+        por_lote = nodo.get("lab_template_token_counts")
+        if isinstance(por_lote, list):
+            for cuenta in por_lote:
+                if isinstance(cuenta, dict):
+                    acum["filled"] += int(cuenta.get("filled") or 0)
+                    acum["neutralized"] += int(cuenta.get("neutralized") or 0)
         for valor in nodo.values():
             if isinstance(valor, (dict, list)):
                 _sumar_tokens(valor, acum, vistos)

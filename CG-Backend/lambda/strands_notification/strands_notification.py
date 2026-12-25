@@ -372,8 +372,30 @@ def _enviar(sender_email, destinatarios, subject, body_text, body_html):
     return results
 
 
+# Keys only the presentation pipeline (PptBatchOrchestrator) carries.
+_CLAVES_PRESENTACION = ("ppt_batch_tasks", "ppt_batch_results", "ppt_merger_result", "all_ppt_batch_results")
+# Keys only the course pipeline carries.
+_CLAVES_CURSO = ("book_result", "lab_guide_result", "setup_guide_result", "all_lab_keys")
+
+
+def es_evento_de_presentacion(datos) -> bool:
+    """True for the deck pipeline's notification, which knows nothing about the course."""
+    if not isinstance(datos, dict):
+        return False
+    return any(k in datos for k in _CLAVES_PRESENTACION) and not any(k in datos for k in _CLAVES_CURSO)
+
+
+def clave_del_informe(proyecto: str, datos) -> str:
+    """The deck pipeline writes its own report, so it no longer replaces the course's."""
+    nombre = "ppt-quality-report.json" if es_evento_de_presentacion(datos) else "quality-report.json"
+    return f"{proyecto}/validation/{nombre}"
+
+
 def _escribir_informe_de_calidad(event, informe):
-    """Write <project>/validation/quality-report.json. A write error must not fail delivery."""
+    """Write <project>/validation/quality-report.json (ppt-quality-report.json for decks).
+
+    A write error must not fail delivery.
+    """
     datos = event.get("input") if isinstance(event.get("input"), dict) else event
     if not isinstance(datos, dict):
         datos = {}
@@ -381,14 +403,15 @@ def _escribir_informe_de_calidad(event, informe):
     bucket = datos.get("course_bucket") or os.getenv("COURSE_BUCKET") or "crewai-course-artifacts"
     if not proyecto:
         return
+    clave = clave_del_informe(proyecto, datos)
     try:
         s3 = boto3.client("s3")
         s3.put_object(
             Bucket=bucket,
-            Key=f"{proyecto}/validation/quality-report.json",
+            Key=clave,
             Body=json.dumps(informe, ensure_ascii=False, indent=2).encode("utf-8"),
             ContentType="application/json",
         )
-        logger.info("Quality report written to s3://%s/%s/validation/quality-report.json", bucket, proyecto)
+        logger.info("Quality report written to s3://%s/%s", bucket, clave)
     except Exception as exc:
         logger.error("Could not write quality report: %s", exc)
