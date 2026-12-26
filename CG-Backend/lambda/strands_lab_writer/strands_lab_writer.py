@@ -3762,6 +3762,11 @@ def lambda_handler(event, context):
                                         master_context.get("target_language") or "English",
                                         course_language.startswith("es"),
                                     )
+                                    if not hechos:
+                                        print(
+                                            f"  ⚠️  B12 de {lab_id}: la respuesta no completó "
+                                            f"{pendientes + genericos}"
+                                        )
                                     if hechos:
                                         antes = {
                                             (v.get("verificacion"), v.get("valor"))

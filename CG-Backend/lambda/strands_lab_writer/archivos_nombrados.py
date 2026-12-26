@@ -74,9 +74,10 @@ _VERBO_CREAR_RE = re.compile(
 )
 _CON_QUE_RE = re.compile(
     r"\b(?:contenido|datos|tabla|filas|columnas|texto|codigo|siguientes?|anexo|apendice|vaci[oa]|en blanco|nuev[oa]"
-    r"|a partir de|desde|respuesta|plantilla|pegu?e|pegar|copie|copia"
+    r"|a partir de|desde|respuesta|plantilla|pega|pegue|pegar|copie|copia|lineas?|salidas?|resultados?"
+    r"|anot[ae]|agreg(?:a|ue)|anad[ae]|registr[ae]|inclu(?:ye|ya)"
     r"|content|contents|data|table|rows|columns|text|code|following|annex|appendix|blank|empty|new|from"
-    r"|response|template|paste)\b"
+    r"|response|template|paste|lines?|outputs?|results?|add|record|include)\b"
 )
 _NEGADO_RE = re.compile(r"\b(?:no|sin|never|not|without|nunca)\s+(?:\w+\s+)?$")
 
@@ -203,7 +204,7 @@ def _lo_crea_un_paso(lineas: list, prosa: list, i: int, nombre: str, limite: int
                 origen = antes if verbo.string is antes else despues
                 if _NEGADO_RE.search(origen[:verbo.start()]):
                     continue
-                if (basta and not en_anexo) or cuelga or _CON_QUE_RE.search(antes + " " + despues):
+                if (basta and not en_anexo) or cuelga or _CON_QUE_RE.search(punto):
                     return True
     return False
 
@@ -363,6 +364,9 @@ def aplicar_completados(laboratorio_md: str, respuesta: str, nombres: list, en_e
             nuevo = _insertar_en_anexo(texto, nombre, cuerpo, en_espanol)
         else:
             nuevo = _insertar_en_paso(texto, nombre, cuerpo)
+            if nuevo == texto and _hay_contenido(cuerpo.split("\n"), 0, cuerpo.count("\n") + 1):
+                # Un paso con tabla o código no cabe en una frase: va al anexo.
+                nuevo = _insertar_en_anexo(texto, nombre, cuerpo, en_espanol)
         if nuevo != texto:
             texto = nuevo
             hechos.append(nombre)

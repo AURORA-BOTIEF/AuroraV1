@@ -75,6 +75,10 @@ def test_las_dos_copias_de_terminos_clave_son_iguales():
     ("Volúmenes", "Un volumen es un almacenamiento que sobrevive al contenedor.", True),
     ("Daemon", "El daemon de Docker escucha las órdenes del cliente.", False),
     ("Docker", "Docker permite separar la aplicación del sistema.", False),
+    ("Cliente", "Un cliente de Docker es un programa que envía solicitudes a Docker Engine.", True),
+    ("Bridge", "Una red de tipo `bridge` es una red virtual que conecta contenedores.", True),
+    ("Docker", "Un contenedor de Docker es un proceso aislado.", False),
+    ("Cliente", "El cliente de la empresa que compra es temporal.", False),
     ("Bridge", "A bridge is a private network on one host.", True),
 ])
 def test_define_exige_que_la_frase_diga_que_es(termino, frase, vale):
@@ -188,6 +192,7 @@ _ABRE = "# Lab\n\n## Instrucciones Paso a Paso\n\n### Paso 1: Abrir\n\n1. Abra `
     "\n2. Guarde el libro como `ventas.xlsx`.\n",
     "\n```bash\necho 'a,b' > ventas.xlsx\n```\n",
     "\n2. Save the workbook as `ventas.xlsx`.\n",
+    "\n2. Crea `ventas.xlsx` en la raíz de `docker/`, no en `app/`. Bajo `Caché`, pega las líneas del segundo build.\n",
 ])
 def test_un_archivo_con_datos_o_creado_tiene_origen(extra):
     assert archivos_sin_origen(_ABRE + extra) == []

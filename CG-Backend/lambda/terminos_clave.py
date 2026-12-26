@@ -262,6 +262,13 @@ _ES_DEFINICION = (
 )
 
 
+_CLASE_ANTES = (
+    r"(?:(?:red|comando|instruccion|archivo|servicio|modo|opcion|agente|herramienta|funcion)\s+(?:de\s+)?(?:tipo\s+)?"
+    r"|(?:network|command|instruction|file|service|mode|option|agent|tool|feature)\s+(?:of\s+)?(?:type\s+)?)?"
+)
+_COMPLEMENTO = r"(?:\s+(?:de|del|en|of|in|for)(?:\s+(?!(?:es|son|is|are|que|that|which)\b)[a-z0-9+#]+){1,3})?"
+
+
 def define(termino: str, definicion: str) -> bool:
     """The first sentence has the term as its subject and says what it is.
 
@@ -276,8 +283,11 @@ def define(termino: str, definicion: str) -> bool:
     # Term in the singular, sentence in the plural («Los volúmenes son…»).
     frases = {frase, " ".join(_clave_de_termino(p) for p in frase.split())}
     for forma in formas:
+        # «Un daemon de Docker es…» and «Una red de tipo bridge es…» keep the term
+        # as the subject: a short complement or its class goes around it.
         patron = re.compile(
-            r"^(?:(?:el|la|los|las|un|una|unos|unas|the|a|an)\s+)?" + re.escape(forma) + r"\s+" + _ES_DEFINICION + r"\s"
+            r"^(?:(?:el|la|los|las|un|una|unos|unas|the|a|an)\s+)?" + _CLASE_ANTES + re.escape(forma)
+            + _COMPLEMENTO + r"\s+" + _ES_DEFINICION + r"\s"
         )
         if any(patron.match(f + " ") for f in frases):
             return True
