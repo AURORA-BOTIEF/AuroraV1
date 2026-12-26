@@ -1,0 +1,529 @@
+{
+  "overall_objectives": [
+    "Aplicar agentes preconstruidos de Microsoft 365 Copilot (Analyst, Researcher, Writing Coach) para ejecutar an\u00e1lisis de datos, investigaci\u00f3n regulatoria y mejora de comunicaciones en el contexto ficticio de CIBEST CAPITAL.",
+    "Crear, configurar, probar y ajustar agentes personalizados mediante Agent Builder y SharePoint Copilot para automatizar la consulta de procesos internos de inversi\u00f3n."
+  ],
+  "hardware_requirements": [
+    "Pantalla con resoluci\u00f3n m\u00ednima de 1280\u00d7768 para visualizar la interfaz de Microsoft 365 Copilot Chat y Agent Builder sin desplazamiento horizontal excesivo.",
+    "Computadora con conexi\u00f3n a internet estable (m\u00ednimo 10 Mbps recomendado para carga de archivos y uso de agentes en la nube).",
+    "Micr\u00f3fono y altavoces o auriculares funcionales para sesiones de instrucci\u00f3n en vivo (sesiones remotas o h\u00edbridas)."
+  ],
+  "software_requirements": [
+    {
+      "name": "Microsoft 365 Copilot (licencia Copilot Premium)",
+      "version": "Versi\u00f3n de servicio en la nube activa a la fecha de la capacitaci\u00f3n \u2014 no aplica versi\u00f3n local fija; confirmar con el administrador de tenant que el plan Microsoft 365 Copilot est\u00e9 habilitado",
+      "purpose": "Acceso a los agentes preconstruidos Analyst, Researcher, Writing Coach, y a Agent Builder para la creaci\u00f3n de agentes personalizados.",
+      "installation_notes": "Licencia asignada por el administrador de Microsoft 365 a cada cuenta de participante antes del inicio del curso. No requiere instalaci\u00f3n local adicional.",
+      "source": "https://www.microsoft.com/es-es/microsoft-365/copilot/microsoft-365-copilot",
+      "license": "Microsoft 365 Copilot Premium \u2014 Licencia de Microsoft 365 Copilot asignada al alumno. / Microsoft 365 Copilot license assigned to the learner."
+    },
+    {
+      "name": "Microsoft 365 Copilot Chat (interfaz web)",
+      "version": "Versi\u00f3n de servicio en la nube activa a la fecha de la capacitaci\u00f3n",
+      "purpose": "Interfaz principal para interactuar con los agentes preconstruidos y con los agentes creados en Agent Builder durante los laboratorios.",
+      "installation_notes": "Accesible desde https://m365.cloud.microsoft/chat o desde Microsoft Teams. No requiere instalaci\u00f3n local.",
+      "source": "https://m365.cloud.microsoft/chat",
+      "license": "Incluida en la licencia Microsoft 365 Copilot Premium \u2014 Licencia de Microsoft 365 Copilot asignada al alumno. / Microsoft 365 Copilot license assigned to the learner."
+    },
+    {
+      "name": "Microsoft 365 Agent Builder (Copilot Studio \u2014 modo simplificado integrado en Copilot Chat)",
+      "version": "Versi\u00f3n de servicio en la nube activa a la fecha de la capacitaci\u00f3n",
+      "purpose": "Creaci\u00f3n, configuraci\u00f3n y prueba de agentes personalizados en el laboratorio 03-00-01.",
+      "installation_notes": "Accesible desde el panel lateral de Copilot Chat o desde https://copilotstudio.microsoft.com. Requiere licencia Copilot Premium habilitada en el tenant.",
+      "source": "https://copilotstudio.microsoft.com",
+      "license": "Microsoft 365 Copilot Premium \u2014 Licencia de Microsoft 365 Copilot asignada al alumno. / Microsoft 365 Copilot license assigned to the learner."
+    },
+    {
+      "name": "Microsoft SharePoint Online",
+      "version": "Versi\u00f3n de servicio en la nube activa a la fecha de la capacitaci\u00f3n",
+      "purpose": "Almacenamiento de documentos de conocimiento para el agente del laboratorio 03-00-01 y plataforma de creaci\u00f3n del agente de SharePoint en el laboratorio 03-00-02.",
+      "installation_notes": "Accesible desde https://[tenant].sharepoint.com. El administrador debe confirmar que los participantes tienen permisos de colaborador o superior en el sitio de SharePoint utilizado.",
+      "source": "https://www.microsoft.com/es-es/microsoft-365/sharepoint/collaboration",
+      "license": "Incluida en el plan Microsoft 365 \u2014 Licencia de Microsoft 365 Copilot asignada al alumno. / Microsoft 365 Copilot license assigned to the learner."
+    },
+    {
+      "name": "Microsoft Excel (Microsoft 365, versi\u00f3n web o escritorio)",
+      "version": "Microsoft 365 Apps \u2014 canal actual, versi\u00f3n m\u00ednima 2404 (escritorio) o versi\u00f3n web equivalente activa",
+      "purpose": "Creaci\u00f3n y revisi\u00f3n del archivo de datos de fondos multiactivo ficticios utilizado como insumo en el laboratorio 02-00-01.",
+      "installation_notes": "Disponible como aplicaci\u00f3n de escritorio incluida en Microsoft 365 o como versi\u00f3n web en https://office.com. El archivo de datos es creado por el instructor o proporcionado como insumo del curso Verificar con el instructor / Verify with the instructor.",
+      "source": "https://www.microsoft.com/es-es/microsoft-365/excel",
+      "license": "Microsoft 365 \u2014 Licencia de Microsoft 365. / Microsoft 365 license."
+    },
+    {
+      "name": "Microsoft Word (Microsoft 365, versi\u00f3n web o escritorio)",
+      "version": "Microsoft 365 Apps \u2014 canal actual, versi\u00f3n m\u00ednima 2404 (escritorio) o versi\u00f3n web equivalente activa",
+      "purpose": "Creaci\u00f3n y revisi\u00f3n del borrador ficticio de comunicaci\u00f3n de revisi\u00f3n de portafolio utilizado como insumo en el laboratorio 02-00-03, y de los documentos de proceso ficticio utilizados en el laboratorio 03-00-01.",
+      "installation_notes": "Disponible como aplicaci\u00f3n de escritorio incluida en Microsoft 365 o como versi\u00f3n web en https://office.com.",
+      "source": "https://www.microsoft.com/es-es/microsoft-365/word",
+      "license": "Microsoft 365 \u2014 Licencia de Microsoft 365. / Microsoft 365 license."
+    }
+  ],
+  "lab_plans": [
+    {
+      "lab_id": "02-00-01",
+      "lab_title": "Pr\u00e1ctica: An\u00e1lisis comparativo de fondos multiactivo para una revisi\u00f3n interna",
+      "objectives": [
+        "Pr\u00e1ctica: An\u00e1lisis comparativo de fondos multiactivo para una revisi\u00f3n interna",
+        "Cargar y explorar con el agente Analyst un conjunto de datos ficticios de seis fondos multiactivo (Fondo A\u2013F) con al menos 24 meses de observaciones.",
+        "Solicitar al agente comparaciones estructuradas de rendimiento, volatilidad, composici\u00f3n, exposici\u00f3n geogr\u00e1fica, comisiones y nivel de riesgo entre los seis fondos.",
+        "Identificar comportamientos at\u00edpicos y relaciones entre variables mediante preguntas de profundizaci\u00f3n dirigidas al agente.",
+        "Solicitar visualizaciones y pedir al agente que explique los c\u00e1lculos o criterios utilizados para cada an\u00e1lisis.",
+        "Generar una s\u00edntesis que identifique fortalezas, diferencias, riesgos observables y aspectos que deber\u00edan investigarse posteriormente, sin solicitar recomendaci\u00f3n de inversi\u00f3n."
+      ],
+      "scope": "Este laboratorio es el primero del m\u00f3dulo 2.0 y establece el contexto de CIBEST CAPITAL que se reutilizar\u00e1 en los laboratorios siguientes. Los participantes trabajan individualmente con el agente Analyst en Copilot Chat. El insumo principal es un archivo Excel/CSV ficticio Verificar con el instructor / Verify with the instructor con datos de seis fondos (Fondo A, B, C, D, E, F) que incluye al menos 24 meses de rendimiento mensual, volatilidad, distribuci\u00f3n por clases de activo, exposici\u00f3n geogr\u00e1fica, moneda, comisi\u00f3n y categor\u00eda de riesgo. El archivo debe contener diferencias intencionales entre fondos y al menos uno o dos comportamientos at\u00edpicos detectables por an\u00e1lisis. El laboratorio se desarrolla en cuatro fases secuenciales: (1) carga del archivo y exploraci\u00f3n inicial con el agente; (2) comparaci\u00f3n estructurada solicitando al agente tablas o res\u00famenes por dimensi\u00f3n anal\u00edtica; (3) profundizaci\u00f3n en diferencias relevantes, anomal\u00edas y relaciones entre variables; (4) solicitud de visualizaciones, explicaci\u00f3n de c\u00e1lculos y generaci\u00f3n de s\u00edntesis final. El laboratorio no solicita al agente que seleccione un fondo ganador ni que emita recomendaci\u00f3n de inversi\u00f3n. Los entregables generados en esta sesi\u00f3n (an\u00e1lisis comparativo, visualizaciones y s\u00edntesis) no son reutilizados directamente en laboratorios posteriores, pero el contexto de CIBEST CAPITAL contin\u00faa en 02-00-02 y 02-00-03.",
+      "estimated_duration": 55,
+      "bloom_level": "Apply",
+      "prerequisites": [
+        "Acceso activo a Microsoft 365 Copilot Chat con licencia Copilot Premium habilitada.",
+        "Acceso al agente preconstruido Analyst desde Copilot Chat.",
+        "Archivo Excel/CSV ficticio con datos de los seis fondos multiactivo Verificar con el instructor / Verify with the instructor disponible en el dispositivo o en OneDrive del participante antes del inicio del laboratorio.",
+        "Familiaridad b\u00e1sica con la interfaz de Copilot Chat (cubierta en m\u00f3dulos anteriores del curso)."
+      ],
+      "key_technologies": [
+        "Microsoft 365 Copilot Chat",
+        "Agente preconstruido Analyst (Microsoft 365 Copilot)",
+        "Microsoft Excel / CSV (insumo de datos)"
+      ],
+      "expected_outcomes": [
+        "Exploraci\u00f3n inicial de los datos de los seis fondos ficticios realizada con el agente Analyst.",
+        "Tabla o resumen comparativo de rendimiento, volatilidad, composici\u00f3n, exposici\u00f3n geogr\u00e1fica, comisiones y nivel de riesgo generado por el agente.",
+        "Identificaci\u00f3n de al menos un comportamiento at\u00edpico y al menos una relaci\u00f3n entre variables, documentados en la conversaci\u00f3n con el agente.",
+        "Al menos una visualizaci\u00f3n solicitada y generada por el agente durante la sesi\u00f3n.",
+        "S\u00edntesis final con fortalezas, diferencias, riesgos observables y aspectos para profundizaci\u00f3n posterior, generada por el agente a solicitud del participante."
+      ],
+      "complexity": "medium",
+      "module_number": 2,
+      "context_topics": [
+        "Examina al agente Analista",
+        "Examina al agente Investigador",
+        "Examina al agente Asistente de solicitudes",
+        "Examina del agente Entrenador de ideas",
+        "Examina del agente Asesor de escritura",
+        "Evaluaci\u00f3n del m\u00f3dulo"
+      ],
+      "lesson_title": "Module Lab",
+      "module_title": "M\u00f3dulo 2. Exploraci\u00f3n de agentes de Microsoft 365 Copilot precompilados",
+      "is_demo": false,
+      "presupuesto_duracion": {
+        "declarada": 55,
+        "suelo": 46,
+        "techo": 73,
+        "pasos_max": 27,
+        "bloques_max": 73,
+        "pasos_objetivo": 19,
+        "bloques_objetivo": 51
+      },
+      "outline_objective": "Pr\u00e1ctica: An\u00e1lisis comparativo de fondos multiactivo para una revisi\u00f3n interna",
+      "outline_description": "Contexto y escenario: La pr\u00e1ctica se desarrollar\u00e1 en el contexto de CIBEST CAPITAL. Los participantes asumir\u00e1n que un equipo de inversiones est\u00e1 realizando una revisi\u00f3n interna de seis fondos multiactivo ficticios y necesita comprender sus diferencias antes de continuar con una evaluaci\u00f3n especializada. Descripci\u00f3n: Los participantes proporcionar\u00e1n a Analyst informaci\u00f3n hist\u00f3rica de los seis fondos y solicitar\u00e1n una exploraci\u00f3n inicial de los datos. Posteriormente utilizar\u00e1n el agente para comparar rendimiento, volatilidad, composici\u00f3n, exposici\u00f3n geogr\u00e1fica, comisiones y nivel de riesgo. Profundizar\u00e1n en diferencias relevantes, comportamientos at\u00edpicos y relaciones entre variables; solicitar\u00e1n visualizaciones y pedir\u00e1n al agente que explique los c\u00e1lculos o criterios utilizados. Finalmente generar\u00e1n una s\u00edntesis que identifique fortalezas, diferencias, riesgos observables y aspectos que deber\u00edan investigarse posteriormente. No se solicitar\u00e1 a Analyst que seleccione un fondo ganador ni que emita una recomendaci\u00f3n de inversi\u00f3n. Insumos requeridos: archivos Excel/CSV ficticios con seis fondos multiactivo denominados Fondo A-F y al menos 24 meses de observaciones. Deber\u00e1n incluir rendimiento mensual, volatilidad, distribuci\u00f3n por clases de activo, exposici\u00f3n geogr\u00e1fica, moneda, comisi\u00f3n y categor\u00eda de riesgo. Los datos deber\u00e1n contener diferencias intencionales y al menos uno o dos comportamientos at\u00edpicos que puedan descubrirse mediante an\u00e1lisis. Resultado esperado: an\u00e1lisis comparativo, visualizaciones, hallazgos y cuestiones para profundizaci\u00f3n."
+    },
+    {
+      "lab_id": "02-00-02",
+      "lab_title": "Pr\u00e1ctica: Investigaci\u00f3n de actualizaciones regulatorias relevantes para la gesti\u00f3n de clientes de inversi\u00f3n en Estados Unidos",
+      "objectives": [
+        "Pr\u00e1ctica: Investigaci\u00f3n de actualizaciones regulatorias relevantes para la gesti\u00f3n de clientes de inversi\u00f3n en Estados Unidos",
+        "Utilizar el agente Researcher en Copilot Chat para estructurar y ejecutar una investigaci\u00f3n sobre actualizaciones regulatorias de KYC, CDD, AML y gesti\u00f3n de cuentas de inversi\u00f3n publicadas por SEC, FINRA y FinCEN durante 2025\u20132026.",
+        "Solicitar al agente que presente todos los hallazgos y entregables en espa\u00f1ol, conservando las referencias a fuentes originales en ingl\u00e9s.",
+        "Clasificar los documentos encontrados por tipo (regla, gu\u00eda, alerta, propuesta u otra publicaci\u00f3n oficial) para evitar tratarlos como equivalentes en obligatoriedad.",
+        "Profundizar con el agente en dos publicaciones seleccionadas, contrastar informaci\u00f3n disponible y extraer sus principales elementos.",
+        "Generar una matriz de seguimiento regulatorio estructurada con los campos definidos en el escenario.",
+        "Verificar que los principales hallazgos puedan rastrearse hasta fuentes oficiales identificadas por el agente."
+      ],
+      "scope": "Este laboratorio contin\u00faa el contexto de CIBEST CAPITAL establecido en 02-00-01 y no requiere archivos locales previos; Researcher trabaja con informaci\u00f3n p\u00fablica disponible en internet. El laboratorio se desarrolla en cinco fases: (1) configuraci\u00f3n de la consulta inicial indicando al agente el foco tem\u00e1tico (KYC, CDD, AML, evaluaci\u00f3n de riesgo de clientes, gesti\u00f3n de cuentas de inversi\u00f3n), el periodo (2025\u20132026), las fuentes prioritarias (SEC, FINRA, FinCEN) y el idioma de respuesta (espa\u00f1ol con referencias en ingl\u00e9s); (2) revisi\u00f3n y organizaci\u00f3n de hallazgos por organismo, nombre, fecha, tema, tipo de documento y resumen; (3) clasificaci\u00f3n del tipo de publicaci\u00f3n para diferenciar obligatoriedad; (4) profundizaci\u00f3n en dos publicaciones seleccionadas por el participante, contrastando informaci\u00f3n y extrayendo elementos clave; (5) solicitud al agente de la matriz de seguimiento regulatorio con todos los campos requeridos y revisi\u00f3n de fuentes citadas. El laboratorio enfatiza expl\u00edcitamente que Researcher se usa para buscar, contrastar, organizar, traducir y sintetizar, pero no para determinar aplicabilidad a CIBEST CAPITAL ni sustituir interpretaci\u00f3n legal o de compliance. Los entregables de este laboratorio (reporte e investigaci\u00f3n) no son insumo directo de los laboratorios siguientes, pero el contexto de CIBEST CAPITAL contin\u00faa en 02-00-03.",
+      "estimated_duration": 55,
+      "bloom_level": "Create",
+      "prerequisites": [
+        "Acceso activo a Microsoft 365 Copilot Chat con licencia Copilot Premium habilitada.",
+        "Acceso al agente preconstruido Researcher desde Copilot Chat.",
+        "Haber completado el laboratorio 02-00-01 o estar familiarizado con la interfaz de Copilot Chat y el contexto de CIBEST CAPITAL.",
+        "Conexi\u00f3n a internet que permita al agente Researcher acceder a fuentes p\u00fablicas."
+      ],
+      "key_technologies": [
+        "Microsoft 365 Copilot Chat",
+        "Agente preconstruido Researcher (Microsoft 365 Copilot)"
+      ],
+      "expected_outcomes": [
+        "Reporte de investigaci\u00f3n en espa\u00f1ol con s\u00edntesis ejecutiva de actualizaciones regulatorias 2025\u20132026 de SEC, FINRA y FinCEN relacionadas con KYC, CDD y AML.",
+        "Lista de publicaciones o actualizaciones identificadas con organismo emisor, nombre, fecha, tema y resumen.",
+        "Clasificaci\u00f3n del tipo de cada publicaci\u00f3n (regla, gu\u00eda, alerta, propuesta u otra).",
+        "Profundizaci\u00f3n documentada en dos publicaciones seleccionadas con contraste de informaci\u00f3n y principales elementos.",
+        "Matriz de seguimiento regulatorio con los campos: organismo emisor, publicaci\u00f3n o actualizaci\u00f3n, fecha, tema relacionado, resumen, posible \u00e1rea de inter\u00e9s para CIBEST CAPITAL, aspectos o preguntas que requieren revisi\u00f3n especializada y referencia a la fuente oficial.",
+        "Lista de preguntas identificadas que requieren revisi\u00f3n por especialistas de CIBEST CAPITAL.",
+        "Verificaci\u00f3n de que los principales hallazgos est\u00e1n respaldados por fuentes oficiales citadas por el agente."
+      ],
+      "complexity": "hard",
+      "module_number": 2,
+      "context_topics": [
+        "Examina al agente Analista",
+        "Examina al agente Investigador",
+        "Examina al agente Asistente de solicitudes",
+        "Examina del agente Entrenador de ideas",
+        "Examina del agente Asesor de escritura",
+        "Evaluaci\u00f3n del m\u00f3dulo"
+      ],
+      "lesson_title": "Module Lab",
+      "module_title": "M\u00f3dulo 2. Exploraci\u00f3n de agentes de Microsoft 365 Copilot precompilados",
+      "is_demo": false,
+      "presupuesto_duracion": {
+        "declarada": 55,
+        "suelo": 46,
+        "techo": 73,
+        "pasos_max": 27,
+        "bloques_max": 73,
+        "pasos_objetivo": 19,
+        "bloques_objetivo": 51
+      },
+      "outline_objective": "Pr\u00e1ctica: Investigaci\u00f3n de actualizaciones regulatorias relevantes para la gesti\u00f3n de clientes de inversi\u00f3n en Estados Unidos",
+      "outline_description": "Contexto y escenario: La pr\u00e1ctica se desarrollar\u00e1 en el contexto de CIBEST CAPITAL y de sus actividades relacionadas con servicios de inversi\u00f3n en Estados Unidos. Los participantes asumir\u00e1n que un equipo interno necesita investigar actualizaciones regulatorias y publicaciones oficiales recientes en Estados Unidos relacionadas con conocimiento del cliente, debida diligencia y prevenci\u00f3n del lavado de activos durante 2025-2026, con el prop\u00f3sito de identificar informaci\u00f3n que posteriormente deber\u00e1 ser evaluada por los especialistas correspondientes de la organizaci\u00f3n. Descripci\u00f3n: Los participantes utilizar\u00e1n Researcher para transformar esta necesidad de seguimiento regulatorio en una investigaci\u00f3n estructurada. Indicar\u00e1n al agente que deber\u00e1 priorizar fuentes oficiales de Estados Unidos, particularmente publicaciones de organismos como la SEC, FINRA y FinCEN, y solicitar\u00e1n que la investigaci\u00f3n y sus resultados sean presentados en espa\u00f1ol, aun cuando las fuentes originales se encuentren en ingl\u00e9s. La investigaci\u00f3n se enfocar\u00e1 en localizar publicaciones y actualizaciones recientes relacionadas con Know Your Customer (KYC), Customer Due Diligence (CDD), Anti-Money Laundering (AML), evaluaci\u00f3n del riesgo de clientes y gesti\u00f3n o documentaci\u00f3n de cuentas de inversi\u00f3n, \u00fanicamente cuando estos temas est\u00e9n respaldados por las fuentes encontradas. Los participantes solicitar\u00e1n a Researcher que organice los hallazgos indicando, como m\u00ednimo, organismo emisor, nombre de la publicaci\u00f3n o actualizaci\u00f3n, fecha, tema, tipo de documento y resumen de los principales aspectos abordados. Tambi\u00e9n pedir\u00e1n al agente diferenciar entre reglas o disposiciones regulatorias, gu\u00edas, alertas, propuestas y otras publicaciones oficiales, evitando interpretar todos los documentos encontrados como si generaran las mismas obligaciones. Posteriormente, seleccionar\u00e1n dos publicaciones o actualizaciones relevantes y utilizar\u00e1n Researcher para profundizar en ellas, contrastar la informaci\u00f3n disponible y explicar en espa\u00f1ol sus principales elementos. A partir de esta investigaci\u00f3n solicitar\u00e1n identificar qu\u00e9 aspectos podr\u00edan resultar de inter\u00e9s para los procesos de gesti\u00f3n de clientes de inversi\u00f3n y qu\u00e9 preguntas deber\u00edan ser revisadas posteriormente por los especialistas de CIBEST CAPITAL. Como parte del resultado, los participantes solicitar\u00e1n la creaci\u00f3n de una matriz de seguimiento regulatorio que incluya organismo emisor, publicaci\u00f3n o actualizaci\u00f3n, fecha, tema relacionado, resumen, posible \u00e1rea de inter\u00e9s para CIBEST CAPITAL, aspectos o preguntas que requieren revisi\u00f3n especializada y referencia a la fuente oficial. Finalmente, revisar\u00e1n las fuentes utilizadas por Researcher y comprobar\u00e1n que los principales hallazgos puedan rastrearse hasta informaci\u00f3n oficial. La pr\u00e1ctica deber\u00e1 enfatizar que el agente se utiliza para buscar, contrastar, organizar, traducir y sintetizar informaci\u00f3n regulatoria, pero no para determinar autom\u00e1ticamente qu\u00e9 disposiciones son aplicables a CIBEST CAPITAL, evaluar su nivel de cumplimiento ni sustituir la interpretaci\u00f3n de especialistas jur\u00eddicos o de compliance. Insumos requeridos: No se requieren archivos previamente preparados. Researcher trabajar\u00e1 con informaci\u00f3n p\u00fablica disponible en internet correspondiente al periodo 2025-2026 y deber\u00e1 priorizar fuentes oficiales estadounidenses, particularmente SEC, FINRA y FinCEN. Las consultas y los entregables de la pr\u00e1ctica se realizar\u00e1n en espa\u00f1ol, conservando las referencias a las fuentes originales. Resultado esperado: Reporte de investigaci\u00f3n en espa\u00f1ol que incluya s\u00edntesis ejecutiva, publicaciones o actualizaciones regulatorias identificadas, organismos emisores, fechas y temas relevantes, clasificaci\u00f3n del tipo de publicaci\u00f3n, profundizaci\u00f3n en dos hallazgos, matriz de seguimiento regulatorio, preguntas que requieren revisi\u00f3n especializada y referencias a las fuentes oficiales consultadas."
+    },
+    {
+      "lab_id": "02-00-03",
+      "lab_title": "Pr\u00e1ctica: Mejora de una comunicaci\u00f3n sobre resultados de una revisi\u00f3n de portafolio",
+      "objectives": [
+        "Pr\u00e1ctica: Mejora de una comunicaci\u00f3n sobre resultados de una revisi\u00f3n de portafolio",
+        "Utilizar el agente Writing Coach (Asesor de escritura) en Copilot Chat para obtener un diagn\u00f3stico estructurado de un borrador ficticio de comunicaci\u00f3n de revisi\u00f3n de portafolio antes de reescribirlo.",
+        "Aplicar las recomendaciones del agente para mejorar jerarqu\u00eda de informaci\u00f3n, visibilidad del prop\u00f3sito y separaci\u00f3n entre hallazgos y siguientes pasos.",
+        "Crear dos versiones mejoradas del mismo contenido: una dirigida al cliente (clara y comprensible) y otra dirigida al equipo interno de CIBEST CAPITAL (con mayor detalle t\u00e9cnico).",
+        "Comparar c\u00f3mo cambian tono, estructura y profundidad entre las dos versiones manteniendo exactamente los mismos hechos."
+      ],
+      "scope": "Este laboratorio cierra el m\u00f3dulo 2.0 y es el m\u00e1s corto de la serie. Contin\u00faa el contexto de CIBEST CAPITAL. El insumo es un borrador ficticio de aproximadamente una p\u00e1gina Verificar con el instructor / Verify with the instructor que contiene resultados de una revisi\u00f3n peri\u00f3dica de portafolio de un cliente ficticio: desempe\u00f1o, cambios observados, dos o tres aspectos que requieren atenci\u00f3n y pr\u00f3ximos pasos. El borrador presenta deliberadamente informaci\u00f3n repetida, p\u00e1rrafos extensos, prop\u00f3sito poco visible y tono inconsistente. El laboratorio se desarrolla en tres fases secuenciales: (1) el participante entrega el borrador al agente Writing Coach y solicita \u00fanicamente un diagn\u00f3stico sin reescritura inmediata; (2) el participante aplica las recomendaciones para mejorar estructura, jerarqu\u00eda y claridad del contenido con apoyo del agente; (3) el participante solicita al agente la generaci\u00f3n de dos versiones: comunicaci\u00f3n para el cliente y comunicaci\u00f3n para el equipo interno, y compara ambas versiones en t\u00e9rminos de tono, estructura y nivel de detalle. Este laboratorio no produce insumos para los laboratorios del m\u00f3dulo 3.0, pero consolida el uso de agentes preconstruidos antes de pasar a la creaci\u00f3n de agentes personalizados.",
+      "estimated_duration": 32,
+      "bloom_level": "Create",
+      "prerequisites": [
+        "Acceso activo a Microsoft 365 Copilot Chat con licencia Copilot Premium habilitada.",
+        "Acceso al agente preconstruido Writing Coach (Asesor de escritura) desde Copilot Chat.",
+        "Borrador ficticio de comunicaci\u00f3n de revisi\u00f3n de portafolio Verificar con el instructor / Verify with the instructor disponible para copiar o cargar en la conversaci\u00f3n con el agente.",
+        "Haber completado los laboratorios 02-00-01 y 02-00-02 o estar familiarizado con la interfaz de Copilot Chat."
+      ],
+      "key_technologies": [
+        "Microsoft 365 Copilot Chat",
+        "Agente preconstruido Writing Coach / Asesor de escritura (Microsoft 365 Copilot)"
+      ],
+      "expected_outcomes": [
+        "Diagn\u00f3stico estructurado del borrador original emitido por el agente Writing Coach, identificando problemas de extensi\u00f3n, estructura, claridad y tono.",
+        "Versi\u00f3n mejorada del contenido con jerarqu\u00eda de informaci\u00f3n corregida, prop\u00f3sito visible y hallazgos separados de siguientes pasos.",
+        "Comunicaci\u00f3n final dirigida al cliente: clara, comprensible y con tono apropiado para audiencia no t\u00e9cnica.",
+        "Comunicaci\u00f3n final dirigida al equipo interno de CIBEST CAPITAL: con mayor detalle t\u00e9cnico y tono profesional interno.",
+        "Comparaci\u00f3n documentada entre ambas versiones que evidencie diferencias de tono, estructura y profundidad sobre los mismos hechos."
+      ],
+      "complexity": "easy",
+      "module_number": 2,
+      "context_topics": [
+        "Examina al agente Analista",
+        "Examina al agente Investigador",
+        "Examina al agente Asistente de solicitudes",
+        "Examina del agente Entrenador de ideas",
+        "Examina del agente Asesor de escritura",
+        "Evaluaci\u00f3n del m\u00f3dulo"
+      ],
+      "lesson_title": "Module Lab",
+      "module_title": "M\u00f3dulo 2. Exploraci\u00f3n de agentes de Microsoft 365 Copilot precompilados",
+      "is_demo": false,
+      "presupuesto_duracion": {
+        "declarada": 32,
+        "suelo": 27,
+        "techo": 42,
+        "pasos_max": 16,
+        "bloques_max": 42,
+        "pasos_objetivo": 11,
+        "bloques_objetivo": 30
+      },
+      "outline_objective": "Pr\u00e1ctica: Mejora de una comunicaci\u00f3n sobre resultados de una revisi\u00f3n de portafolio",
+      "outline_description": "Contexto y escenario: La pr\u00e1ctica se desarrollar\u00e1 en el contexto de CIBEST CAPITAL. Los participantes asumir\u00e1n que deben mejorar una comunicaci\u00f3n preparada despu\u00e9s de una revisi\u00f3n peri\u00f3dica ficticia del portafolio de un cliente, en la que se identificaron cambios en desempe\u00f1o y algunos aspectos que conviene conversar con \u00e9l. Descripci\u00f3n: Utilizar\u00e1n el Asesor de escritura para evaluar un borrador que contiene los resultados de la revisi\u00f3n pero presenta problemas de extensi\u00f3n, estructura, claridad y tono. Primero solicitar\u00e1n un diagn\u00f3stico sin reescribir inmediatamente el contenido. Posteriormente aplicar\u00e1n las recomendaciones para mejorar la jerarqu\u00eda de informaci\u00f3n, hacer visible el prop\u00f3sito y separar hallazgos de siguientes pasos. Finalmente crear\u00e1n dos versiones: una comunicaci\u00f3n dirigida al cliente, clara y comprensible, y otra dirigida al equipo interno de CIBEST CAPITAL, con mayor detalle t\u00e9cnico. Comparar\u00e1n c\u00f3mo cambian tono, estructura y profundidad manteniendo exactamente los mismos hechos. Insumo requerido: borrador ficticio de aproximadamente una p\u00e1gina con resultados de una revisi\u00f3n de portafolio. Deber\u00e1 incluir desempe\u00f1o, cambios observados, dos o tres aspectos que requieren atenci\u00f3n y pr\u00f3ximos pasos, pero presentar deliberadamente informaci\u00f3n repetida, p\u00e1rrafos extensos, prop\u00f3sito poco visible y tono inconsistente. Resultado esperado: diagn\u00f3stico y dos comunicaciones mejoradas para audiencias diferentes."
+    },
+    {
+      "lab_id": "03-00-01",
+      "lab_title": "Pr\u00e1ctica: Creaci\u00f3n de un agente para consulta del proceso de vinculaci\u00f3n de clientes de inversi\u00f3n",
+      "objectives": [
+        "Pr\u00e1ctica: Creaci\u00f3n de un agente para consulta del proceso de vinculaci\u00f3n de clientes de inversi\u00f3n",
+        "Utilizar Agent Builder en Microsoft 365 Copilot Chat para crear un agente personalizado denominado Asistente de Vinculaci\u00f3n CIBEST \u2013 Laboratorio, configurando nombre, descripci\u00f3n, instrucciones, fuentes de conocimiento y preguntas iniciales.",
+        "Redactar instrucciones del agente que establezcan respuesta exclusiva a partir de documentos proporcionados, diferenciaci\u00f3n de requisitos por caso, indicaci\u00f3n de fuente y reconocimiento expl\u00edcito de limitaciones cuando la informaci\u00f3n no est\u00e9 disponible.",
+        "Cargar entre 3 y 5 documentos ficticios de proceso de vinculaci\u00f3n como fuentes de conocimiento del agente.",
+        "Probar el agente con cinco tipos de situaciones definidas: pregunta directa, consulta que requiera combinar dos documentos, caso con documentaci\u00f3n incompleta, pregunta ambigua y pregunta sin respuesta en las fuentes.",
+        "Modificar las instrucciones del agente a partir de los resultados de las pruebas y verificar la mejora de comportamiento en una segunda ronda de pruebas."
+      ],
+      "scope": "Este laboratorio inicia el m\u00f3dulo 3.0 y es el m\u00e1s extenso del curso. Representa el primer laboratorio de creaci\u00f3n de agentes personalizados y se construye sobre la familiaridad con agentes preconstruidos adquirida en el m\u00f3dulo 2.0. El contexto es CIBEST CAPITAL. Antes de iniciar la configuraci\u00f3n del agente, el participante debe tener disponibles entre 3 y 5 documentos ficticios creados espec\u00edficamente para este laboratorio. Estos documentos son creados por el instructor o proporcionados como insumo del curso Verificar con el instructor / Verify with the instructor y deben cubrir: (a) Procedimiento de vinculaci\u00f3n con objetivo, alcance y etapas desde recepci\u00f3n de solicitud hasta finalizaci\u00f3n; (b) Matriz de requisitos documentales con requisitos diferenciados para al menos tres tipos de casos ficticios; (c) Roles y responsabilidades del \u00e1rea comercial, equipo de vinculaci\u00f3n y responsables de validaci\u00f3n; (d) Preguntas frecuentes sobre documentaci\u00f3n, tiempos y seguimiento; (e) opcionalmente, un documento de casos especiales con criterios ficticios de escalamiento. Los documentos deben contener informaci\u00f3n complementaria que obligue al agente a consultar diferentes fuentes, y deben omitir deliberadamente ciertas respuestas para verificar que el agente reconoce sus l\u00edmites. El laboratorio se desarrolla en cuatro fases: (1) creaci\u00f3n y configuraci\u00f3n inicial del agente en Agent Builder; (2) carga de documentos ficticios como fuentes de conocimiento; (3) prueba con los cinco tipos de situaciones definidas; (4) ajuste de instrucciones y segunda ronda de pruebas. El agente creado en este laboratorio no es insumo directo del laboratorio 03-00-02, pero la experiencia con Agent Builder es prerequisito conceptual para ese laboratorio.",
+      "estimated_duration": 60,
+      "bloom_level": "Create",
+      "prerequisites": [
+        "Acceso activo a Microsoft 365 Copilot Chat con licencia Copilot Premium habilitada.",
+        "Acceso a Agent Builder desde Copilot Chat o desde Copilot Studio.",
+        "Entre 3 y 5 documentos ficticios de proceso de vinculaci\u00f3n Verificar con el instructor / Verify with the instructor disponibles en OneDrive o SharePoint del participante antes del inicio del laboratorio.",
+        "Haber completado los laboratorios del m\u00f3dulo 2.0 o estar familiarizado con la interacci\u00f3n con agentes en Copilot Chat.",
+        "Permisos suficientes en el tenant para crear agentes mediante Agent Builder (confirmar con administrador de Microsoft 365)."
+      ],
+      "key_technologies": [
+        "Microsoft 365 Copilot Chat",
+        "Agent Builder (Microsoft 365 Copilot / Copilot Studio \u2014 modo simplificado)",
+        "Microsoft SharePoint Online o OneDrive (almacenamiento de documentos de conocimiento)",
+        "Microsoft Word (formato de documentos ficticios de proceso)"
+      ],
+      "expected_outcomes": [
+        "Agente personalizado denominado Asistente de Vinculaci\u00f3n CIBEST \u2013 Laboratorio creado y configurado en Agent Builder con nombre, descripci\u00f3n, instrucciones, fuentes de conocimiento y preguntas iniciales definidas.",
+        "Instrucciones del agente que establecen respuesta basada exclusivamente en fuentes cargadas, diferenciaci\u00f3n por tipo de caso, indicaci\u00f3n de fuente y reconocimiento de limitaciones.",
+        "Entre 3 y 5 documentos ficticios cargados como fuentes de conocimiento del agente.",
+        "Resultados documentados de las cinco pruebas: pregunta directa, consulta multi-documento, caso con documentaci\u00f3n incompleta, pregunta ambigua y pregunta sin respuesta en fuentes.",
+        "Al menos una modificaci\u00f3n de instrucciones aplicada a partir de los resultados de las pruebas iniciales.",
+        "Segunda ronda de pruebas completada que evidencie mejora o confirmaci\u00f3n del comportamiento esperado del agente."
+      ],
+      "complexity": "hard",
+      "module_number": 3,
+      "context_topics": [
+        "Exploraci\u00f3n de los componentes de un agente",
+        "Crear un agente en Copilot Chat \u2013 Parte 1",
+        "Crear un agente en Copilot Chat \u2013 Parte 2",
+        "Creaci\u00f3n de un agente en SharePoint",
+        "Prueba y edici\u00f3n de agentes",
+        "Administraci\u00f3n de agentes",
+        "Evaluaci\u00f3n del m\u00f3dulo"
+      ],
+      "lesson_title": "Module Lab",
+      "module_title": "M\u00f3dulo 3. Compilaci\u00f3n y administraci\u00f3n de un agente",
+      "is_demo": false,
+      "presupuesto_duracion": {
+        "declarada": 60,
+        "suelo": 50,
+        "techo": 80,
+        "pasos_max": 30,
+        "bloques_max": 80,
+        "pasos_objetivo": 21,
+        "bloques_objetivo": 56
+      },
+      "outline_objective": "Pr\u00e1ctica: Creaci\u00f3n de un agente para consulta del proceso de vinculaci\u00f3n de clientes de inversi\u00f3n",
+      "outline_description": "Contexto y escenario: La pr\u00e1ctica se desarrollar\u00e1 en el contexto de CIBEST CAPITAL. Los participantes asumir\u00e1n que desean facilitar a los colaboradores la consulta de un procedimiento ficticio para la vinculaci\u00f3n de nuevos clientes de inversi\u00f3n, reduciendo el tiempo dedicado a localizar requisitos, responsables y pasos dentro de distintos documentos. Descripci\u00f3n: Los participantes utilizar\u00e1n Agent Builder para crear un agente denominado, por ejemplo, Asistente de Vinculaci\u00f3n CIBEST \u2013 Laboratorio, dejando claro que se trata de un agente creado exclusivamente con informaci\u00f3n ficticia para efectos de capacitaci\u00f3n. Definir\u00e1n como prop\u00f3sito del agente responder consultas sobre las etapas del proceso, documentaci\u00f3n requerida, responsables, tratamiento de documentaci\u00f3n incompleta y siguientes pasos. Configurar\u00e1n nombre, descripci\u00f3n, instrucciones, fuentes de conocimiento y preguntas iniciales. Las instrucciones establecer\u00e1n que el agente debe responder exclusivamente a partir de los documentos proporcionados, diferenciar requisitos seg\u00fan el caso consultado, indicar la fuente utilizada cuando sea posible y no inventar pol\u00edticas, requisitos, excepciones ni autorizaciones. Cuando la respuesta no exista en sus fuentes deber\u00e1 reconocer la limitaci\u00f3n y orientar al usuario a consultar al \u00e1rea responsable. Los participantes probar\u00e1n posteriormente cinco tipos de situaciones: una pregunta directa; una consulta que requiera combinar dos documentos; un caso con documentaci\u00f3n incompleta; una pregunta ambigua que requiera solicitar informaci\u00f3n adicional; y una pregunta cuya respuesta deliberadamente no exista en las fuentes. A partir de los resultados, modificar\u00e1n las instrucciones cuando sea necesario y volver\u00e1n a probar el agente para comprobar si mejora su comportamiento. Insumos requeridos: entre 3 y 5 documentos completamente ficticios creados espec\u00edficamente para el laboratorio: Procedimiento de vinculaci\u00f3n: objetivo, alcance y etapas desde recepci\u00f3n de solicitud hasta finalizaci\u00f3n. Matriz de requisitos documentales: requisitos diferentes para al menos tres tipos de casos ficticios. Roles y responsabilidades: funciones de \u00e1rea comercial, equipo de vinculaci\u00f3n y responsables de validaci\u00f3n. Preguntas frecuentes: dudas habituales sobre documentaci\u00f3n, tiempos y seguimiento. Casos especiales, opcional: situaciones excepcionales y criterios ficticios de escalamiento. Los documentos deber\u00e1n contener informaci\u00f3n complementaria para obligar al agente a consultar diferentes fuentes. Tambi\u00e9n deber\u00e1n omitirse deliberadamente determinadas respuestas que posteriormente se utilizar\u00e1n para comprobar que el agente reconoce los l\u00edmites de su conocimiento. Resultado esperado: Asistente de Vinculaci\u00f3n CIBEST \u2013 Laboratorio configurado y probado, capaz de responder bas\u00e1ndose en las fuentes ficticias, solicitar aclaraciones cuando corresponda y reconocer cu\u00e1ndo no dispone de informaci\u00f3n suficiente."
+    },
+    {
+      "lab_id": "03-00-02",
+      "lab_title": "Pr\u00e1ctica: Creaci\u00f3n de un agente de SharePoint",
+      "objectives": [
+        "Pr\u00e1ctica: Creaci\u00f3n de un agente de SharePoint",
+        "Observar c\u00f3mo el instructor crea un agente de Copilot directamente desde un sitio de SharePoint Online utilizando el bot\u00f3n de Copilot disponible en la interfaz del sitio.",
+        "Observar c\u00f3mo el instructor selecciona archivos espec\u00edficos del sitio de SharePoint como fuentes de conocimiento del agente durante su configuraci\u00f3n.",
+        "Identificar las diferencias entre crear un agente desde Agent Builder (laboratorio 03-00-01) y crearlo directamente desde SharePoint."
+      ],
+      "scope": "Este laboratorio es una DEMOSTRACI\u00d3N GUIADA POR EL INSTRUCTOR (instructor-led demonstration). El instructor comparte pantalla del sitio de SharePoint de la organizaci\u00f3n y gu\u00eda en vivo a un usuario participante voluntario para que, con instrucciones del instructor, cree un agente mediante dos rutas disponibles en SharePoint: (1) usando el bot\u00f3n de Copilot en la interfaz del sitio; (2) seleccionando archivos espec\u00edficos del sitio como fuentes del agente. Los dem\u00e1s participantes observan y toman notas. No se requiere que todos los participantes ejecuten los pasos de forma individual durante esta sesi\u00f3n. La demostraci\u00f3n utiliza el sitio de SharePoint de la organizaci\u00f3n del tenant de capacitaci\u00f3n y los archivos disponibles en ese sitio Verificar con el instructor / Verify with the instructor. Este laboratorio cierra el m\u00f3dulo 3.0 y consolida la comprensi\u00f3n de las m\u00faltiples rutas de creaci\u00f3n de agentes en Microsoft 365 Copilot. Se construye sobre el conocimiento de Agent Builder adquirido en el laboratorio 03-00-01.",
+      "estimated_duration": 35,
+      "bloom_level": "Create",
+      "prerequisites": [
+        "Acceso activo a Microsoft 365 Copilot Chat con licencia Copilot Premium habilitada (instructor y usuario voluntario).",
+        "Acceso a un sitio de SharePoint Online con archivos disponibles en el tenant de capacitaci\u00f3n Verificar con el instructor / Verify with the instructor.",
+        "Permisos de colaborador o superior en el sitio de SharePoint utilizado para la demostraci\u00f3n (instructor y usuario voluntario).",
+        "Haber completado o presenciado el laboratorio 03-00-01 para comprender el contexto de creaci\u00f3n de agentes."
+      ],
+      "key_technologies": [
+        "Microsoft SharePoint Online",
+        "Microsoft 365 Copilot (bot\u00f3n de Copilot en SharePoint)",
+        "Microsoft 365 Copilot Chat"
+      ],
+      "expected_outcomes": [
+        "Demostraci\u00f3n completada por el instructor mostrando la creaci\u00f3n de un agente desde SharePoint mediante el bot\u00f3n de Copilot en la interfaz del sitio.",
+        "Demostraci\u00f3n completada mostrando la selecci\u00f3n de archivos espec\u00edficos del sitio como fuentes de conocimiento del agente.",
+        "Participantes capaces de identificar las dos rutas de creaci\u00f3n de agentes desde SharePoint y compararlas con la ruta de Agent Builder."
+      ],
+      "complexity": "medium",
+      "module_number": 3,
+      "context_topics": [
+        "Exploraci\u00f3n de los componentes de un agente",
+        "Crear un agente en Copilot Chat \u2013 Parte 1",
+        "Crear un agente en Copilot Chat \u2013 Parte 2",
+        "Creaci\u00f3n de un agente en SharePoint",
+        "Prueba y edici\u00f3n de agentes",
+        "Administraci\u00f3n de agentes",
+        "Evaluaci\u00f3n del m\u00f3dulo"
+      ],
+      "lesson_title": "Module Lab",
+      "module_title": "M\u00f3dulo 3. Compilaci\u00f3n y administraci\u00f3n de un agente",
+      "is_demo": false,
+      "presupuesto_duracion": {
+        "declarada": 35,
+        "suelo": 30,
+        "techo": 46,
+        "pasos_max": 17,
+        "bloques_max": 46,
+        "pasos_objetivo": 12,
+        "bloques_objetivo": 33
+      },
+      "outline_objective": "Pr\u00e1ctica: Creaci\u00f3n de un agente de SharePoint",
+      "outline_description": "Un usuario de la organizaci\u00f3n compartir\u00e1 pantalla del sitio de SharePoint de la empresa, y el instructor guiar\u00e1 al usuario para que cree un agente mediante el bot\u00f3n de Copilot y mediante la selecci\u00f3n de archivos (con base en los archivos del sitio de la organizaci\u00f3n)."
+    }
+  ],
+  "special_considerations": [
+    "CONSTANTES DE ENTORNO: Todos los laboratorios operan exclusivamente en la nube de Microsoft 365. No se utilizan entornos locales, contenedores, puertos de red ni rutas de sistema de archivos locales. El tenant de Microsoft 365 utilizado durante la capacitaci\u00f3n debe ser confirmado por el administrador antes del inicio del curso.",
+    "LICENCIAMIENTO CR\u00cdTICO: Cada participante debe tener asignada la licencia Microsoft 365 Copilot Premium antes del inicio del primer laboratorio. Sin esta licencia no es posible acceder a los agentes Analyst, Researcher, Writing Coach ni a Agent Builder. El administrador del tenant debe verificar la asignaci\u00f3n con antelaci\u00f3n m\u00ednima de 24 horas para permitir la propagaci\u00f3n de permisos.",
+    "INSUMOS Verificar con el instructor / Verify with the instructor: Los siguientes materiales deben ser preparados o confirmados por el equipo instructor antes de la capacitaci\u00f3n: (a) archivo Excel/CSV ficticio con datos de los seis fondos multiactivo Fondo A\u2013F con al menos 24 meses de observaciones para el laboratorio 02-00-01 Verificar con el instructor / Verify with the instructor; (b) borrador ficticio de aproximadamente una p\u00e1gina con resultados de revisi\u00f3n de portafolio para el laboratorio 02-00-03 Verificar con el instructor / Verify with the instructor; (c) entre 3 y 5 documentos ficticios de proceso de vinculaci\u00f3n de clientes de inversi\u00f3n para el laboratorio 03-00-01 Verificar con el instructor / Verify with the instructor; (d) sitio de SharePoint Online con archivos disponibles para la demostraci\u00f3n del laboratorio 03-00-02 Verificar con el instructor / Verify with the instructor.",
+    "DATOS FICTICIOS Y DISCLAIMER: Todos los escenarios, datos, fondos, clientes, procesos y documentos utilizados en los laboratorios son completamente ficticios y creados exclusivamente para efectos de capacitaci\u00f3n. El contexto de CIBEST CAPITAL es ficticio. Ning\u00fan contenido generado en los laboratorios debe interpretarse como asesoramiento financiero, legal o de compliance real.",
+    "AGENTE 03-00-01 \u2014 NOMBRE EST\u00c1NDAR: El agente creado en el laboratorio 03-00-01 debe denominarse Asistente de Vinculaci\u00f3n CIBEST \u2013 Laboratorio para diferenciarlo claramente de agentes de producci\u00f3n. Las instrucciones del agente deben incluir expl\u00edcitamente que se trata de un agente creado con informaci\u00f3n ficticia para efectos de capacitaci\u00f3n.",
+    "LABORATORIO 03-00-02 \u2014 MODALIDAD DEMO: Este laboratorio es una demostraci\u00f3n conducida por el instructor, no un laboratorio individual. El lab_title contiene la palabra Demo para identificarlo correctamente. Solo el instructor y un usuario voluntario interact\u00faan con la pantalla; los dem\u00e1s participantes observan.",
+    "PERMISOS DE AGENT BUILDER: La capacidad de crear agentes mediante Agent Builder puede estar restringida por pol\u00edticas del tenant. El administrador de Microsoft 365 debe confirmar antes del curso que los participantes tienen habilitada la creaci\u00f3n de agentes y que no existen restricciones de directiva (policy) que bloqueen el acceso a Copilot Studio o Agent Builder.",
+    "ACCESO A RESEARCHER Y FUENTES EXTERNAS: El agente Researcher requiere que el tenant permita el acceso a b\u00fasqueda web desde Copilot Chat. El administrador debe verificar que esta funcionalidad no est\u00e9 deshabilitada por pol\u00edtica organizacional antes del laboratorio 02-00-02.",
+    "IDIOMA DE LA INTERFAZ: Los laboratorios asumen que los participantes trabajan con la interfaz de Microsoft 365 en espa\u00f1ol. Si el tenant tiene configuraci\u00f3n de idioma diferente, el instructor debe indicar los equivalentes en el idioma correspondiente para los nombres de agentes, botones y opciones de men\u00fa.",
+    "CONTINUIDAD ENTRE M\u00d3DULOS: El contexto de CIBEST CAPITAL es compartido por todos los laboratorios del m\u00f3dulo 2.0 (02-00-01, 02-00-02, 02-00-03) y del m\u00f3dulo 3.0 (03-00-01). Los laboratorios del m\u00f3dulo 3.0 no dependen de los entregables espec\u00edficos del m\u00f3dulo 2.0, pero s\u00ed de la familiaridad con la interfaz de Copilot Chat adquirida en ese m\u00f3dulo."
+  ],
+  "additional_requirements": "",
+  "total_labs": 5,
+  "metadata": {
+    "generated_at": "2026-11-30T21:12:46.889662",
+    "model_provider": "bedrock",
+    "course_title": "Transforma tus procesos empresariales cotidianos con agentes",
+    "course_description": "Este curso est\u00e1 dise\u00f1ado para formar a los usuarios de negocios sobre c\u00f3mo crear, gestionar y utilizar agentes en Microsoft 365 Copilot Chat y SharePoint.",
+    "course_level": "intermediate",
+    "course_language": "es",
+    "audience_profile": {
+      "profile": "copilot_productivity",
+      "is_copilot_productivity": true,
+      "is_short_course": false,
+      "is_business_course": true,
+      "total_duration_minutes": 420,
+      "audience_labels": [
+        "Este curso est\u00e1 dise\u00f1ado para usuarios empresariales de Microsoft 365 sin experiencia en programaci\u00f3n que quieren aprender a usar y crear agentes de Microsoft 365 Copilot."
+      ],
+      "step_scale": 0.6,
+      "block_scale": 0.75,
+      "theory_word_scale": 0.55
+    },
+    "total_labs": 5,
+    "total_duration_minutes": 237,
+    "additional_requirements": "",
+    "lab_plans_source": "ai",
+    "lab_plans_count": 5,
+    "referential_integrity": {
+      "check": "A1",
+      "total_referentes": 0,
+      "violaciones": [],
+      "ok": true
+    },
+    "duration_integrity": {
+      "check": "A3",
+      "suma_plan": 237,
+      "total_curso": 420,
+      "excede_total": false,
+      "labs_temario": 5,
+      "labs_plan": 5,
+      "faltan": 0,
+      "sobran": 0,
+      "ok": true,
+      "corregidos": [],
+      "con_contrato": 5,
+      "sin_contrato": 0
+    },
+    "contract_integrity": {
+      "check": "A5",
+      "labs": 5,
+      "con_declaracion": 5,
+      "sin_declaracion": 0,
+      "fuera_del_temario": [],
+      "conflictos": [],
+      "ok": true
+    },
+    "quantity_integrity": {
+      "check": "A2",
+      "corregidos": []
+    },
+    "preflight_duracion": {
+      "modulos": [
+        {
+          "modulo": 2,
+          "titulo": "M\u00f3dulo 2. Exploraci\u00f3n de agentes de Microsoft 365 Copilot precompilados",
+          "laboratorios": 3,
+          "presupuesto_practica": 142.0,
+          "pedido_actividades": 142,
+          "pedido_temario": 142,
+          "por_laboratorio": 47.3,
+          "senales": []
+        },
+        {
+          "modulo": 3,
+          "titulo": "M\u00f3dulo 3. Compilaci\u00f3n y administraci\u00f3n de un agente",
+          "laboratorios": 2,
+          "presupuesto_practica": 95.0,
+          "pedido_actividades": 95,
+          "pedido_temario": 95,
+          "por_laboratorio": 47.5,
+          "senales": []
+        }
+      ],
+      "avisos": 0,
+      "modulos_con_aviso": 0,
+      "gate": {
+        "aplicado": false,
+        "perfil": "seminar",
+        "excede": false
+      }
+    },
+    "format_budget": {
+      "perfil": "seminar",
+      "ajustado": false,
+      "excede": false,
+      "minutos_min_por_laboratorio": 12,
+      "labs_antes": 5,
+      "labs_despues": 5,
+      "suma_antes": 237,
+      "suma_despues": 237,
+      "techo_curso": 420,
+      "recorte_total_curso": false,
+      "modulos": [
+        {
+          "antes": 3,
+          "minutos_antes": 142,
+          "presupuesto_practica": 142,
+          "max_laboratorios": 11,
+          "minutos_max_por_laboratorio": 142,
+          "combinados": [],
+          "descartados": [],
+          "despues": 3,
+          "minutos_despues": 142,
+          "duraciones": [
+            55,
+            55,
+            32
+          ],
+          "modulo": 2,
+          "titulo": "M\u00f3dulo 2. Exploraci\u00f3n de agentes de Microsoft 365 Copilot precompilados"
+        },
+        {
+          "antes": 2,
+          "minutos_antes": 95,
+          "presupuesto_practica": 95,
+          "max_laboratorios": 7,
+          "minutos_max_por_laboratorio": 95,
+          "combinados": [],
+          "descartados": [],
+          "despues": 2,
+          "minutos_despues": 95,
+          "duraciones": [
+            60,
+            35
+          ],
+          "modulo": 3,
+          "titulo": "M\u00f3dulo 3. Compilaci\u00f3n y administraci\u00f3n de un agente"
+        }
+      ]
+    },
+    "entorno_declarado": {},
+    "quality_gate": {
+      "quality_status": "passed",
+      "quality_summary": "passed",
+      "quality_findings": [],
+      "quality_warnings": []
+    }
+  },
+  "template_tokens": {
+    "filled": 6,
+    "neutralized": 14,
+    "placeholders": [
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR seg\u00fan el entorno del tenant]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR]",
+      "[POR CONFIRMAR seg\u00fan el entorno del tenant]"
+    ]
+  }
+}
