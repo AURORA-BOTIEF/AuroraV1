@@ -179,6 +179,25 @@ def test_la_demo_tambien_los_define_con_su_estructura_numerada(monkeypatch):
     assert "5. ## Referencias Bibliográficas" in apagado and "6. ## Resultado esperado" in apagado
 
 
+@pytest.mark.parametrize("carpeta", ["strands_infographic_generator", "ppt_merger"])
+@pytest.mark.parametrize("titulo, se_salta", [
+    ("Introducción", True),
+    ("Introducción del Curso", True),
+    ("Introducción al capítulo", True),
+    ("Introducción a la Contenerización", False),
+    ("Introducción a la creación de agentes personalizados", False),
+    ("Introduction to Docker", False),
+    ("Introduction to this module", True),
+    ("Resumen del Capítulo", True),
+])
+def test_una_leccion_real_llamada_introduccion_a_llega_a_la_presentacion(carpeta, titulo, se_salta):
+    codigo = _leer("lambda", carpeta, "html_first_generator.py")
+    inicio = codigo.index("def _lesson_title_is_bookend_skip")
+    espacio = {"re": re}
+    exec(codigo[inicio:codigo.index("\ndef ", inicio + 10)], espacio)  # noqa: S102 - código propio
+    assert espacio["_lesson_title_is_bookend_skip"](titulo) is se_salta
+
+
 # --------------------------------------------------------------------------- #
 # 3. Archivos nombrados: «Add the rule»
 # --------------------------------------------------------------------------- #

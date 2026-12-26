@@ -1815,7 +1815,12 @@ def _lesson_title_is_bookend_skip(title: str) -> bool:
     tl = t.lower()
     if tl in ('introducción', 'introduction'):
         return True
-    if tl.startswith('introducción ') or tl.startswith('introduction '):
+    # Only the chapter opener. «Introducción a la Contenerización» is a real lesson
+    # and was missing from the deck (Docker desde cero, 26/12/2026).
+    if re.match(
+        r'^(?:introducción (?:al?|del?)(?: la| este| esta)? (?:cap[ií]tulo|m[oó]dulo|curso|unidad)'
+        r'|introduction to (?:the |this )?(?:chapter|module|course|unit))\b(?!\s+de\b|\s+of\b)', tl
+    ):
         return True
     if re.match(r'^resumen\s+del\s+cap[ií]tulo\b', tl):
         return True
