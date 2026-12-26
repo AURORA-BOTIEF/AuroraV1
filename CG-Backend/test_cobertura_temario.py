@@ -109,7 +109,14 @@ def test_el_writer_reintenta_si_usa_algo_prohibido_por_el_temario():
 def test_elemento_ausente_solo_reintenta_con_el_interruptor():
     plan = _plan_con(elementos_del_temario=[{"valor": "Power Automate", "tipo": "nombre"}])
     _, informes, contextos = _ejecutar_writer(plan, [_LAB_SIN_VBA, _LAB_SIN_VBA], max_intentos=3)
-    assert len(contextos) == 1, "por defecto el elemento ausente solo se informa"
+    assert len(contextos) == 2, "por defecto se reintenta una sola vez, señalándolo (26/12/2026)"
+    assert "Power Automate" in contextos[1]["omission_correction"]
+    os.environ["LAB_OMISSION_RETRY"] = "0"
+    try:
+        _, _, contextos = _ejecutar_writer(plan, [_LAB_SIN_VBA, _LAB_SIN_VBA], max_intentos=3)
+        assert len(contextos) == 1, "sin el reintento propio, el elemento ausente solo se informa"
+    finally:
+        os.environ.pop("LAB_OMISSION_RETRY", None)
     os.environ["LAB_RETRY_SYLLABUS_ITEMS"] = "1"
     try:
         _, _, contextos = _ejecutar_writer(plan, [_LAB_SIN_VBA, _LAB_SIN_VBA], max_intentos=3)

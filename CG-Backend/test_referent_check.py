@@ -679,7 +679,11 @@ def test_b1_si_acepta_lo_que_el_plan_declara_y_a1_no_marco():
     )
 
     assert resultado["statusCode"] == 200, resultado
-    assert informes[0]["ok"] is True, informes[0]
+    # B1 lo acepta. Desde el 26/12/2026 queda el aviso B12: la guía lo abre sin
+    # incluir sus datos ni crearlo.
+    codigos = [v["verificacion"] for v in informes[0]["por_laboratorio"]["01-01-01"]["violaciones"]]
+    assert codigos == ["B12"], informes[0]
+    assert informes[0]["quality_status"] == "passed"
 
 
 # --------------------------------------------------------------------------- #

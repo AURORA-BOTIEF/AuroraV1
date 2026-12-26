@@ -40,6 +40,15 @@ from lab_polish import (
 )
 from golden_lab_example import build_golden_lab_prompt_section, construir_manifiesto_prompt
 from template_tokens import sanear_markdown
+from archivos_nombrados import (
+    activo as _archivos_nombrados_activos,
+    aplicar_completados,
+    archivos_sin_origen,
+    hallazgos_de_archivos,
+    mensaje_de_archivos,
+    prompt_para_completar,
+    regla_para_prompt as _regla_archivos_nombrados,
+)
 from referent_check import (
     auditar_laboratorio,
     degradar_a2e_residual,
@@ -153,6 +162,85 @@ def _reintento_criterios_ia_habilitado() -> bool:
     return os.getenv("LAB_RETRY_AI_CRITERIA", "true").strip().lower() not in (
         "0", "false", "no", "off"
     )
+
+
+def _reintento_omision_habilitado() -> bool:
+    """Decisión del 26/12/2026: lo que el temario exige y la guía omite se reintenta
+    una vez señalándolo, y solo se retiene si vuelve a faltar.
+    ``LAB_OMISSION_RETRY=0`` retiene sin ese reintento propio."""
+    return os.getenv("LAB_OMISSION_RETRY", "1").strip().lower() not in (
+        "0", "false", "no", "off",
+    )
+
+
+def omisiones_del_temario(violaciones, temario: str = "") -> List[dict]:
+    """Hallazgos de alta confianza que dicen «el temario lo exige y la guía no lo trae».
+
+    A2e (nombre, lugar o entregable omitido o sustituido), B10 (elemento que nombra
+    la actividad), A5 (objetivo) y B3p solo si el entregable sale del propio temario.
+    """
+    salida: List[dict] = []
+    temario_norm = (temario or "").lower()
+    for v in violaciones or ():
+        if not isinstance(v, dict) or v.get("confianza") != "alta":
+            continue
+        codigo = v.get("verificacion")
+        if (
+            (codigo == "A2e" and v.get("detalle") in ("omision", "reemplazo"))
+            or (codigo == "B10" and v.get("tipo") == "elemento_del_temario")
+            or codigo == "A5"
+            or (codigo == "B3p" and str(v.get("valor") or "").lower() in temario_norm)
+        ):
+            salida.append(v)
+    return salida
+
+
+def _clave_de_omision(violacion: dict) -> tuple:
+    return (
+        violacion.get("verificacion"),
+        str(violacion.get("esperado") or violacion.get("valor") or "").strip().lower(),
+    )
+
+
+def mensaje_de_omisiones(omisiones: List[dict]) -> str:
+    lineas = [f"- {str(v.get('valor') or '')[:240]}" for v in omisiones[:12]]
+    return (
+        "El temario exige lo siguiente y el borrador anterior lo omitió o lo cambió. "
+        "Inclúyalo todo en esta versión, con el mismo nombre que usa el temario, dentro del "
+        "escenario o del paso donde el alumno trabaja con ello, no en una lista suelta:\n"
+        + "\n".join(lineas)
+        + "\nConserve lo demás, la duración y el presupuesto de lectura. / The outline requires "
+        "the items above and the previous draft left them out: include every one, with the "
+        "outline's own name, where the student works with it."
+    )
+
+
+def _segundos_restantes(context) -> float:
+    try:
+        return context.get_remaining_time_in_millis() / 1000.0
+    except Exception:
+        return float("inf")
+
+
+def _llamar_modelo(prompt: str, model_provider: str) -> str:
+    """Una llamada corta con el mismo proveedor que escribió la guía."""
+    if model_provider == "openai":
+        clave = get_secret("aurora/openai-api-key").get("api_key")
+        if clave:
+            return call_openai_agent(prompt, clave, DEFAULT_OPENAI_MODEL)
+    elif model_provider == "gemini":
+        clave = get_google_api_key()
+        if clave:
+            return call_gemini_agent(prompt, clave)
+    return call_bedrock_agent(prompt, DEFAULT_BEDROCK_MODEL)
+
+
+def _completar_archivos_nombrados(
+    guia: str, nombres: List[str], model_provider: str, idioma: str, en_espanol: bool
+) -> tuple:
+    """B12: pide al modelo los datos o el paso de los archivos sin origen."""
+    respuesta = _llamar_modelo(prompt_para_completar(guia, nombres, idioma), model_provider)
+    return aplicar_completados(guia, respuesta, nombres, en_espanol)
 
 
 def _bloque_temario(lab_plan: dict, master_context: dict) -> str:
@@ -2052,7 +2140,7 @@ This lab is declared at {presupuesto['declarada']} minutes and must fit in them.
 SELF-CONTAINED PRACTICE (HARD REQUIREMENT):
 This lab must run alone. Do not reuse files, outputs, database names, container names, usernames, ports or directories from any previous lab, and do not tell the student that those already exist.
 When the lab needs an input file (Excel, Word, .eml, CSV or SharePoint content) that the syllabus or the manual does not deliver, inline that content in this lab under the heading "{etiqueta_anexo}" and state that the data is fictitious.
-"""
+{_regla_archivos_nombrados(etiqueta_anexo)}"""
 
     # Paso 0 de calidad: este es el builder que el handler SIEMPRE usa (el handler
     # llama a generate_all_labs_batch con UN solo lab, línea ~1946). Antes el manual
@@ -2093,6 +2181,13 @@ omítelo o escríbelo como [POR CONFIRMAR]. No introduzcas nombres de fichero ni
         if correction and correction.strip()
         else ""
     )
+
+    omision = master_context.get("omission_correction", "")
+    if omision and str(omision).strip():
+        correction_section += f"""
+CORRECCIÓN OBLIGATORIA (contenido que exige el temario):
+{omision}
+"""
 
     golden_section = build_golden_lab_prompt_section(lab_plan, master_context)
     evidencia_corr = master_context.get("validation_evidence_correction", "")
@@ -3101,6 +3196,7 @@ def lambda_handler(event, context):
             master_context.pop("validation_evidence_correction", None)
             master_context.pop("currency_correction", None)
             master_context.pop("reading_budget_correction", None)
+            master_context.pop("omission_correction", None)
 
             # En actualización selectiva el lab pedido SE regenera, aunque exista:
             # el skip-if-exists solo aplica a la generación normal.
@@ -3143,7 +3239,14 @@ def lambda_handler(event, context):
 
             last_error: Optional[Exception] = None
             _modelo_que_respondio["id"] = None
-            for attempt in range(1, MAX_LAB_GENERATION_ATTEMPTS + 1):
+            # Omission retry: what was already pointed out, and the draft kept in
+            # case the one extra attempt does not produce a guide.
+            omisiones_senaladas: set = set()
+            registro_omision: Optional[dict] = None
+            respaldo_omision: Optional[dict] = None
+            for attempt in range(1, MAX_LAB_GENERATION_ATTEMPTS + 2):
+                if attempt > MAX_LAB_GENERATION_ATTEMPTS and respaldo_omision is None:
+                    break
                 try:
                     batch_results = generate_all_labs_batch(
                         lab_plans=[lab_plan],
@@ -3356,13 +3459,52 @@ def lambda_handler(event, context):
                             and attempt < MAX_LAB_GENERATION_ATTEMPTS
                             and _reintento_referencial_habilitado()
                         )
+                        # Something the outline requires is missing: it is pointed out
+                        # once, on its own retry, even when the attempts are spent. The
+                        # lab is held only if it is missing again.
+                        omisiones = omisiones_del_temario(
+                            list(referential_report["violaciones"])
+                            + [hallazgo_objetivo_ausente(verified_guide, lab_plan)],
+                            outline_reference_text or "",
+                        )
+                        if registro_omision is not None:
+                            registro_omision["resolved"] = not omisiones
+                            registro_omision["remaining"] = [
+                                str(v.get("valor") or "")[:200] for v in omisiones[:12]
+                            ]
+                        nuevas_omisiones = [
+                            v for v in omisiones
+                            if _clave_de_omision(v) not in omisiones_senaladas
+                        ]
+                        reintento_omision = (
+                            bool(nuevas_omisiones)
+                            and _reintento_omision_habilitado()
+                            and attempt <= MAX_LAB_GENERATION_ATTEMPTS
+                            and _segundos_restantes(context)
+                            > float(os.getenv("LAB_OMISSION_RETRY_MIN_SECONDS", "300"))
+                        )
+                        if reintento_omision and attempt >= MAX_LAB_GENERATION_ATTEMPTS:
+                            respaldo_omision = {
+                                "guia": verified_guide,
+                                "informe": referential_report,
+                                "modelo": modelo_que_produjo_el_lab() or model_provider,
+                            }
+                        va_a_reintentar = va_a_reintentar or reintento_omision
+                        nombres_con_anexo_generico: List[str] = []
                         if not va_a_reintentar:
+                            entradas_faltantes = _entradas_para_anexo(referential_report)
                             guia_anexada = anexar_entradas_no_entregadas(
                                 verified_guide,
                                 referential_report,
                                 is_spanish=course_language.startswith("es"),
                             )
                             if guia_anexada != verified_guide:
+                                nombres_con_anexo_generico = [
+                                    n for n in entradas_faltantes
+                                    if "/" not in n
+                                    and f"### {n}" not in verified_guide
+                                    and f"### {n}" in guia_anexada
+                                ]
                                 verified_guide = guia_anexada
                                 referential_report = _auditar(verified_guide)
                                 altas = _altas(referential_report)
@@ -3419,6 +3561,35 @@ def lambda_handler(event, context):
                             master_context["referential_correction"] = mensaje_de_correccion(
                                 altas, "lab"
                             )
+                            if omisiones and _reintento_omision_habilitado():
+                                omisiones_senaladas.update(
+                                    _clave_de_omision(v) for v in omisiones
+                                )
+                                master_context["omission_correction"] = (
+                                    mensaje_de_omisiones(omisiones)
+                                )
+                                registro_omision = {
+                                    "attempt": attempt,
+                                    "findings": [
+                                        str(v.get("valor") or "")[:200] for v in omisiones[:12]
+                                    ],
+                                    "resolved": False,
+                                }
+                                print(
+                                    f"  🔁 Omisión del temario en {lab_id}: se reintenta "
+                                    f"señalando {len(omisiones)} hallazgo(s)"
+                                )
+                            if _archivos_nombrados_activos():
+                                aviso_archivos = mensaje_de_archivos(archivos_sin_origen(
+                                    verified_guide, referential_sources or ""
+                                ))
+                                if aviso_archivos:
+                                    master_context["referential_correction"] = "\n\n".join(
+                                        p for p in (
+                                            master_context["referential_correction"],
+                                            aviso_archivos,
+                                        ) if p
+                                    )
                             raise RuntimeError(
                                 f"B1/B2/B6/B10/B11 check failed for {lab_id}: "
                                 f"{len(altas)} high-confidence finding(s)"
@@ -3566,6 +3737,63 @@ def lambda_handler(event, context):
                                 f"el borrador con advertencia."
                             )
 
+                        # B12: every file the lab names comes with its data or is created
+                        # in a step. The accepted draft gets one short call for what is
+                        # missing; the generic annex added above is replaced by it when
+                        # it answers. It never holds the lab.
+                        if _archivos_nombrados_activos():
+                            sin_origen: List[dict] = []
+                            try:
+                                sin_origen = archivos_sin_origen(
+                                    verified_guide, referential_sources or ""
+                                )
+                                pendientes = [
+                                    a["nombre"] for a in sin_origen if not a["del_curso"]
+                                ]
+                                genericos = [
+                                    n for n in nombres_con_anexo_generico
+                                    if n not in pendientes
+                                ]
+                                if (pendientes or genericos) and _segundos_restantes(context) > 150:
+                                    completada, hechos = _completar_archivos_nombrados(
+                                        verified_guide,
+                                        pendientes + genericos,
+                                        model_provider,
+                                        master_context.get("target_language") or "English",
+                                        course_language.startswith("es"),
+                                    )
+                                    if hechos:
+                                        antes = {
+                                            (v.get("verificacion"), v.get("valor"))
+                                            for v in _auditar(verified_guide)["violaciones"]
+                                            if v.get("confianza") == "alta"
+                                        }
+                                        nuevas = [
+                                            v for v in _auditar(completada)["violaciones"]
+                                            if v.get("confianza") == "alta"
+                                            and (v.get("verificacion"), v.get("valor")) not in antes
+                                        ]
+                                        if nuevas:
+                                            print(
+                                                f"  ⚠️  B12 de {lab_id}: se descarta lo completado, "
+                                                f"añade {len(nuevas)} hallazgo(s) de alta confianza"
+                                            )
+                                        else:
+                                            verified_guide = completada
+                                            referential_report["archivos_completados"] = hechos
+                                            print(f"  📎 B12 de {lab_id}: completados {hechos}")
+                                            sin_origen = archivos_sin_origen(
+                                                verified_guide, referential_sources or ""
+                                            )
+                            except Exception as _exc_b12:
+                                print(f"  ⚠️  B12 de {lab_id}: no se pudo completar ({_exc_b12})")
+                            del_curso = [a["nombre"] for a in sin_origen if a["del_curso"]]
+                            if del_curso:
+                                referential_report["archivos_del_curso"] = del_curso
+                            for hallazgo_b12 in hallazgos_de_archivos(sin_origen):
+                                print(f"     ⚠️  {hallazgo_b12['valor']} [B12]")
+                                referential_report.setdefault("violaciones", []).append(hallazgo_b12)
+
                         # Final text: high-confidence findings that survived the last
                         # retry (or were never retried, such as B3p) fail the gate.
                         # Low-confidence findings stay warnings. The draft is still
@@ -3594,6 +3822,8 @@ def lambda_handler(event, context):
                             "needs_review" if bloquean else "passed"
                         )
                         referential_report["quality_warnings"] = advertencias
+                        if registro_omision is not None:
+                            referential_report["omission_retry"] = registro_omision
                         _registrar_puerta_de_lab(lab_id, attempt, bloquean, advertencias)
                         if bloquean:
                             labs_needing_review[lab_id] = bloquean
@@ -3635,6 +3865,26 @@ def lambda_handler(event, context):
                     print("  🔁 Retrying...")
                     if last_error is not None and _bedrock_error_is_transient(last_error):
                         _sleep_before_bedrock_retry(attempt - 1)
+
+            if lab_id not in labs_markdown and respaldo_omision is not None:
+                # The extra attempt gave no guide: the previous draft is kept and,
+                # with its omission still there, held for review.
+                informe_previo = respaldo_omision["informe"]
+                objetivo_previo = hallazgo_objetivo_ausente(respaldo_omision["guia"], lab_plan)
+                if objetivo_previo:
+                    informe_previo.setdefault("violaciones", []).append(objetivo_previo)
+                bloquean, advertencias = partir_hallazgos(informe_previo.get("violaciones"))
+                informe_previo["quality_status"] = "needs_review" if bloquean else "passed"
+                informe_previo["quality_warnings"] = advertencias
+                informe_previo["omission_retry"] = {
+                    **(registro_omision or {}), "error": str(last_error or "")[:300]
+                }
+                referential_reports[lab_id] = informe_previo
+                if bloquean:
+                    labs_needing_review[lab_id] = bloquean
+                labs_markdown[lab_id] = respaldo_omision["guia"]
+                models_used[lab_id] = respaldo_omision["modelo"]
+                print(f"  ⚠️  {lab_id}: el intento extra falló; se conserva el borrador anterior")
 
             if lab_id not in labs_markdown:
                 motivo = f"Lab {lab_id} failed after {MAX_LAB_GENERATION_ATTEMPTS} attempts"
