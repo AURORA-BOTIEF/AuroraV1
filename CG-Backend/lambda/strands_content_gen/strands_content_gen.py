@@ -31,6 +31,13 @@ from typing import Dict, List, Any, Optional
 
 from markdown_repair import reparar_markdown
 from manual_context import select_manual_context, flatten_to_text
+from terminos_clave import (
+    linea_de_terminos,
+    regla_de_terminos,
+    terminos_clave_activos,
+    terminos_definidos,
+    terminos_por_leccion,
+)
 from audience_adaptation import (
     asegurar_resultado_esperado,
     content_audience_block,
@@ -431,6 +438,16 @@ def generate_batch_single_call(
     labs_header = "Actividades de laboratorio" if spanish_course else "Lab Activities"
     none_placeholder = "      (No especificados)" if spanish_course else "      (None specified)"
 
+    # Key terms: each lesson defines the outline's terms on purpose, and the
+    # glossary uses those sentences. The split is computed over the whole outline
+    # because the batches run in parallel.
+    reparto_terminos = {}
+    if terminos_clave_activos():
+        try:
+            reparto_terminos = terminos_por_leccion(course_data)
+        except Exception as terminos_exc:
+            print(f"key terms split skipped: {terminos_exc}")
+
     # Build lesson specifications
     lesson_specs = []
     lecciones_del_lote = []
@@ -472,6 +489,11 @@ def generate_batch_single_call(
         if l_is_lab:
             l_title = lesson.get('title', 'Untitled')
             if l_is_demo:
+                n_ref_demo = 6 if terminos_clave_activos() else 5
+                paso_terminos_demo = (
+                    "    5. ## Términos clave (2–5 definiciones de los conceptos del temario; reglas más abajo)\n"
+                    if terminos_clave_activos() else ""
+                )
                 if not l_title.lower().startswith('demo'):
                     l_title = f"Demo: {l_title}"
                 spec = f"""
@@ -484,8 +506,8 @@ def generate_batch_single_call(
     2. ## Objetivos de Aprendizaje
     3. ## Referencia a la Demostración del Instructor (un bloque destacado aclarando que esta actividad es una demostración realizada por el instructor para que los alumnos observen, y que los pasos guiados y comandos se encuentran en la Guía de Laboratorio del Capítulo {module_number})
     4. ## Resumen de la Demostración (Contexto, conceptos demostrados por el instructor y duración estimada)
-    5. ## Referencias Bibliográficas (enlaces https válidos)
-    6. ## Resultado esperado / ## Expected result — un criterio comprobable: un valor, un archivo, una línea, un estado o un conteo que el paso nombra. No escriba «funciona correctamente» ni «que demuestra que el concepto funciona correctamente».
+{paso_terminos_demo}    {n_ref_demo}. ## Referencias Bibliográficas (enlaces https válidos)
+    {n_ref_demo + 1}. ## Resultado esperado / ## Expected result — un criterio comprobable: un valor, un archivo, una línea, un estado o un conteo que el paso nombra. No escriba «funciona correctamente» ni «que demuestra que el concepto funciona correctamente».
 """
                 pasos_demo = lesson.get("demo_steps") or []
                 esperado_demo = lesson.get("expected_result") or ""
@@ -522,6 +544,10 @@ def generate_batch_single_call(
     {labs_header}:
 {labs_str if labs_str else none_placeholder}
 """
+        if terminos_clave_activos() and (l_is_demo or not l_is_lab):
+            spec = spec.rstrip("\n") + "\n" + linea_de_terminos(
+                reparto_terminos, module_number, i + 1, en_espanol=spanish_course
+            )
         lesson_specs.append(spec)
 
     generate_batch_single_call.ultimo_ratio = {}
@@ -600,6 +626,11 @@ OUTPUT LANGUAGE (MANDATORY)
         "- [Verbo Bloom] + [resultado medible 3]\n\n"
         "## Introducción\n\n"
         "[2–3 párrafos en español sobre el tema, importancia y qué se verá]\n\n"
+        + (
+            "## Términos clave\n\n"
+            "- **[Término]**: [Una frase: «Un/La [término] es …»]\n\n"
+            if terminos_clave_activos() else ""
+        ) +
         "## [Título del tema 1 según el YAML]\n\n"
         "### Visión General del Concepto\n\n"
         "[Explicación en español]\n\n"
@@ -629,6 +660,11 @@ OUTPUT LANGUAGE (MANDATORY)
         "- [Bloom verb] + [measurable outcome 2]\n\n"
         "## Introduction\n\n"
         "[2–3 paragraphs in English]\n\n"
+        + (
+            "## Key terms\n\n"
+            "- **[Term]**: [One sentence: \"A/The [term] is …\"]\n\n"
+            if terminos_clave_activos() else ""
+        ) +
         "## [Topic title from YAML]\n\n"
         "### Concept Overview\n\n"
         "### Technical Details\n\n"
@@ -907,6 +943,7 @@ CRÍTICO: El contenido de todas las lecciones DEBE estar 100% estrictamente alin
 
 {yaml_fidelity}
 
+{regla_de_terminos(spanish_course) if terminos_clave_activos() else ""}
 {visual_section}
 
 {refs_section}
@@ -1453,6 +1490,9 @@ def lambda_handler(event, context):
                 print(f"  ⚠️ Markdown repair skipped for {lesson_key}: {repair_exc}")
                 cuerpo_leccion = lesson['lesson_content']
             lesson['lesson_content'] = cuerpo_leccion
+            if terminos_clave_activos():
+                definidos = [t for t, _ in terminos_definidos(cuerpo_leccion)]
+                print(f"  📖 Términos clave de {lesson['lesson_number']}: {definidos or '⚠️ ninguno definido'}")
             s3_client.put_object(
                 Bucket=course_bucket,
                 Key=lesson_key,

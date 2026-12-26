@@ -13,6 +13,20 @@ import urllib.error
 from datetime import datetime
 from botocore.exceptions import ClientError
 
+from terminos_clave import (
+    _clave_de_termino,
+    _frases_del_temario,
+    _norm_glosario,
+    _terminos_del_temario,
+    _textos_del_temario,
+    _variantes_de_termino,
+    define as _define_el_termino,
+    nombrado_en_el_temario,
+    terminos_clave_activos,
+    terminos_definidos,
+)
+
+
 def lambda_handler(event, context):
     """
     Lambda handler for building a complete book from generated content and images.
@@ -1115,7 +1129,7 @@ def extract_module_key_topics(module_lessons: list, is_spanish: bool, max_items:
         # Secciones fijas de una lección de demostración: estructura, no temas.
         'referencia a la demostración del instructor', 'resumen de la demostración',
         'resultado esperado', 'resultados esperados', 'conceptos demostrados', 'referencias',
-        'limpieza', 'objetivos del capítulo', 'mapa de contenidos',
+        'limpieza', 'objetivos del capítulo', 'mapa de contenidos', 'términos clave',
     }
     stop_words_en = {
         'learning objectives', 'introduction', 'summary', 'key takeaways', "what's next",
@@ -1124,7 +1138,7 @@ def extract_module_key_topics(module_lessons: list, is_spanish: bool, max_items:
         'general information', 'main chapter topics', 'included lessons',
         'instructor demo reference', 'instructor demonstration reference', 'demo summary',
         'demonstration summary', 'expected result', 'expected results', 'concepts demonstrated',
-        'references', 'cleanup', 'chapter objectives', 'content map',
+        'references', 'cleanup', 'chapter objectives', 'content map', 'key terms',
     }
     stop_words = stop_words_es if is_spanish else stop_words_en
 
@@ -1301,27 +1315,6 @@ def _es_ejemplo_de_demo(definicion: str, ejemplos: list) -> bool:
 # the earlier lesson-driven extraction.
 # ---------------------------------------------------------------------------
 
-# A sentence of the outline that forbids something does not name a course term.
-_PROHIBICION_TEMARIO_RE = re.compile(
-    r"(?i)^\s*(?:no\s+(?:usar|utilizar|se\s+debe|incluir|mencionar|recomendar)|"
-    r"evitar|prohibido|do\s+not|don'?t|never|avoid)\b"
-)
-_TOKEN_NOMBRE_RE = re.compile(r"[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñü+#\-]*|[A-Z0-9][A-Z0-9+#\-]*|\d+")
-# Capitalised words that only start a sentence or a title.
-_INICIOS_DE_FRASE = {
-    "como", "cuando", "que", "por", "para", "principios", "casos", "introduccion", "practica",
-    "modulo", "demostracion", "presentacion", "al", "el", "la", "los", "las", "un", "una",
-    "este", "esta", "estos", "estas", "en", "con", "de", "del", "mejores", "uso", "usos",
-    "how", "when", "what", "why", "the", "a", "an", "introduction", "practice", "module",
-    "demo", "lab", "using", "use", "best", "in", "with", "of", "for",
-}
-_MOD_LOWER = r"(?:de\s+(?!(?:los|las|una|unos|unas|sus)\b)[a-záéíóúñ]{3,}|[a-záéíóúñ]{3,}(?:os|as))"
-_MOD_ANY = r"(?:" + _MOD_LOWER + r"|[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)"
-# «los agentes gratuitos, de plantilla y Premium», «de agentes personalizados»
-_COORDINACION_RE = re.compile(
-    r"\b(?:los|las|unos|unas|de|sus)\s+([a-záéíóúñ]{4,}s)\s+("
-    + _MOD_ANY + r"(?:\s*,\s*" + _MOD_ANY + r")*(?:\s+y\s+" + _MOD_ANY + r")?)"
-)
 _VERBOS_DEFINICION_ES = (
     "es", "son", "permite", "permiten", "sirve", "sirven", "ayuda", "ayudan", "consiste",
     "consisten", "se usa", "se usan", "se utiliza", "se utilizan", "se refiere", "define",
@@ -1336,49 +1329,6 @@ _VERBOS_DEFINICION_EN = (
     "defines", "define", "combines", "gathers", "analyzes", "analyses", "generates", "suggests",
     "creates", "builds", "improves", "summarizes", "compares", "represents", "describes",
 )
-
-
-def _norm_glosario(texto: str) -> str:
-    import unicodedata
-    base = unicodedata.normalize("NFD", str(texto or ""))
-    base = "".join(c for c in base if unicodedata.category(c) != "Mn").lower()
-    return re.sub(r"[^a-z0-9+#]+", " ", base).strip()
-
-
-def _textos_del_temario(temario: dict) -> list:
-    """Titles, topics, lab titles and descriptions, description and outcomes."""
-    textos = []
-    for modulo in temario.get("modules") or ():
-        if not isinstance(modulo, dict):
-            continue
-        for leccion in modulo.get("lessons") or ():
-            if isinstance(leccion, dict):
-                textos.append(leccion.get("title") or "")
-                for topico in leccion.get("topics") or ():
-                    textos.append(topico.get("title") if isinstance(topico, dict) else str(topico))
-                    for sub in (topico.get("subtopics") or ()) if isinstance(topico, dict) else ():
-                        textos.append(sub.get("title") if isinstance(sub, dict) else str(sub))
-            else:
-                textos.append(str(leccion))
-        for actividad in modulo.get("lab_activities") or ():
-            if isinstance(actividad, dict):
-                textos.append(actividad.get("title") or "")
-                textos.append(actividad.get("description") or "")
-    textos.append(temario.get("description") or "")
-    resultados = temario.get("learning_outcomes") or ()
-    textos.extend(resultados if isinstance(resultados, (list, tuple)) else [str(resultados)])
-    return [str(t) for t in textos if t]
-
-
-def _frases_del_temario(texto: str) -> list:
-    """Sentences of an outline text, without URLs, numbering or prohibitions."""
-    texto = re.sub(r"https?://\S+", " ", texto or "")
-    frases = []
-    for frase in re.split(r"(?<=[.!?:;])\s+|\s*\n\s*", texto):
-        frase = re.sub(r"^\s*(?:\d+(?:[.\-]\d+)*\.?|[-*•])\s+", "", frase).strip()
-        if frase and not _PROHIBICION_TEMARIO_RE.search(frase):
-            frases.append(frase)
-    return frases
 
 
 def _terminos_de_lecciones_en_el_temario(sorted_modules: list, temario: dict) -> list:
@@ -1405,80 +1355,6 @@ def _terminos_de_lecciones_en_el_temario(sorted_modules: list, temario: dict) ->
     return terminos
 
 
-def _terminos_del_temario(temario: dict) -> list:
-    """Names the outline uses: products, features and named kinds of things.
-
-    Capitalised runs («Agent Builder», «Prompt Coach», «Microsoft 365 Copilot Chat»)
-    and the items of a coordinated noun phrase («los agentes gratuitos, de
-    plantilla y Premium» → «agentes gratuitos», «agentes de plantilla», «Premium»).
-    Sentences that forbid something are skipped («No usar Power Automate»).
-    """
-    vistos: dict = {}
-
-    def agregar(termino: str) -> None:
-        termino = " ".join(termino.split()).strip(" ,.;:")
-        clave = _norm_glosario(termino)
-        if len(clave) >= 3 and clave not in vistos:
-            vistos[clave] = termino
-
-    for texto in _textos_del_temario(temario):
-        for frase in _frases_del_temario(texto):
-            # Capitalised runs; the first word of a sentence is not a name by itself.
-            tokens = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"\S+", frase)]
-            corrida: list = []
-
-            def cerrar():
-                if not corrida:
-                    return
-                palabras = [p for p, _ in corrida]
-                if corrida[0][1] == 0 and _norm_glosario(palabras[0]) in _INICIOS_DE_FRASE:
-                    palabras = palabras[1:]
-                elif corrida[0][1] == 0 and len(palabras) == 1:
-                    palabras = []
-                while palabras and _norm_glosario(palabras[0]) in _INICIOS_DE_FRASE:
-                    palabras = palabras[1:]
-                if palabras and not (len(palabras) == 1 and palabras[0].isdigit()):
-                    agregar(" ".join(palabras))
-                corrida.clear()
-
-            for indice, (palabra, _, _) in enumerate(tokens):
-                limpia = palabra.strip("«»\"'()[],.;:¿?¡!")
-                if limpia and _TOKEN_NOMBRE_RE.fullmatch(limpia):
-                    corrida.append((limpia, indice))
-                    if limpia != palabra.rstrip("»\"')]") or palabra.endswith((",", ".", ";", ":")):
-                        cerrar()
-                else:
-                    cerrar()
-            cerrar()
-            for m in _COORDINACION_RE.finditer(frase):
-                cabeza = m.group(1)
-                for mod in re.split(r"\s*,\s*|\s+y\s+", m.group(2)):
-                    mod = mod.strip()
-                    if mod and mod[0].islower():
-                        agregar(f"{cabeza} {mod}")
-    return list(vistos.values())
-
-
-def _variantes_de_termino(termino: str) -> list:
-    """The term and its singular («agentes personalizados» → «agente personalizado»)."""
-    palabras = _norm_glosario(termino).split()
-    # Acronyms keep their «s»: HTTPS is not the plural of HTTP.
-    siglas = {_norm_glosario(w) for w in termino.split() if w.isupper() or any(c.isdigit() for c in w)}
-    singular = []
-    for p in palabras:
-        if p not in siglas and len(p) > 4 and p.endswith("s") and not p.endswith("ss"):
-            q = p[:-1]
-            if q.endswith("e") and len(q) > 3 and q[-2] in "rlnd":
-                q = q[:-1]
-            singular.append(q)
-        else:
-            singular.append(p)
-    variantes = [" ".join(palabras)]
-    if singular != palabras:
-        variantes.append(" ".join(singular))
-    return variantes
-
-
 def _primera_frase_glosario(definicion: str) -> str:
     """The first sentence of a definition, normalized, to spot two terms with one meaning."""
     texto = str(definicion or "").strip()
@@ -1488,11 +1364,6 @@ def _primera_frase_glosario(definicion: str) -> str:
 
 _ARTICULOS_GLOSARIO = {"un", "una", "unos", "unas", "el", "la", "los", "las", "a", "an", "the"}
 _VERBOS_SUJETO_GLOSARIO = {"es", "son", "is", "are"}
-
-
-def _clave_de_termino(termino: str) -> str:
-    """«Volúmenes» and «volumen» share a key: the singular, without parentheses."""
-    return _variantes_de_termino(re.sub(r"\([^)]*\)", " ", str(termino or "")))[-1]
 
 
 _PALABRAS_VACIAS_GLOSARIO = {
@@ -1728,12 +1599,15 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
         # «volumen» and «Volúmenes» are one term: the key is the singular form.
         if _clave_de_termino(cleaned_term) in {_clave_de_termino(e["term"]) for e in entries}:
             return
-        # An outline title is a glossary term only when its definition is about it.
-        if (
-            _norm_glosario(cleaned_term) in titulos_del_temario
-            and not _definicion_trata_de(cleaned_term, cleaned_def)
-        ):
-            return
+        # An outline title is a glossary term only when a sentence really defines
+        # it («X es…»; decision of 26/12/2026). ``GLOSSARY_STRICT_TITLES=0`` accepts
+        # a definition that only names one of the title's words, as before.
+        if _norm_glosario(cleaned_term) in titulos_del_temario:
+            if titulos_estrictos:
+                if not _define_el_termino(cleaned_term, cleaned_def):
+                    return
+            elif not _definicion_trata_de(cleaned_term, cleaned_def):
+                return
 
         entries.append({"term": cleaned_term, "definition": cleaned_def, "fuente": fuente})
 
@@ -1741,6 +1615,19 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
     # módulo y la lección: la definición se infiere de esa lección concreta.
     temario = (outline_data or {}).get("course") if isinstance((outline_data or {}).get("course"), dict) else (outline_data or {})
     titulos_del_temario = _titulos_del_temario(temario) if os.environ.get("GLOSSARY_KEEP_TOPIC_TITLES") != "1" else set()
+    titulos_estrictos = os.environ.get("GLOSSARY_STRICT_TITLES", "1") != "0"
+
+    # The lessons' own «## Términos clave» sections come first: the sentences
+    # written on purpose to define what the outline names. Older courses have no
+    # such section and keep the extraction below.
+    if temario.get("modules") and _glosario_desde_el_temario() and terminos_clave_activos():
+        for _, module_data in sorted_modules:
+            for leccion in (module_data or {}).get('lessons', []):
+                for termino, definicion in terminos_definidos(leccion.get('content', '')):
+                    if nombrado_en_el_temario(termino, temario):
+                        add_entry(termino, definicion, "", fuente="temario")
+    definidos_a_proposito = bool(entries)
+
     for module_idx, modulo in enumerate(temario.get("modules") or ()):
         lesson_data = (sorted_modules[module_idx][1] or {}) if module_idx < len(sorted_modules) else {}
         # El temario agrupa los topicos distinto que el book: no se alinean lección a
@@ -1771,6 +1658,11 @@ def extract_glossary_entries(sorted_modules: list, is_spanish: bool, max_entries
                         )
                 if len(entries) >= max_entries:
                     return _depurar_glosario(entries)[:max_entries]
+
+    if definidos_a_proposito:
+        entries = _depurar_glosario(entries)
+        entries.sort(key=lambda e: _norm_glosario(e["term"]))
+        return entries[:max_entries]
 
     # With an outline, the terms come from the outline only: its named products,
     # features and kinds of things, each defined by a sentence of the course.
@@ -2045,7 +1937,7 @@ _PLANTILLA_GLOSARIO_RE = re.compile(
     r"criterios? (?:comprobables?|de [a-z ]+)|confirmacion(?: para los alumnos)?|"
     r"actividad de demostracion|demostracion del instructor|nota importante.*|"
     r"referencias bibliograficas|bibliographic references|"
-    r"objetivos de aprendizaje|learning objectives"
+    r"objetivos de aprendizaje|learning objectives|terminos? clave|key terms?"
     r")$"
 )
 

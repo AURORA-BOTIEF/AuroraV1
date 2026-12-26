@@ -67,6 +67,24 @@ def test_los_encabezados_de_plantilla_no_son_terminos():
         os.environ.pop("GLOSSARY_TEMPLATE_FILTER", None)
 
 
+def _titulos_como_antes(prueba):
+    """Before 26/12/2026 a definition that only touched a title's words was enough."""
+    def con_interruptor():
+        os.environ["GLOSSARY_STRICT_TITLES"] = "0"
+        try:
+            prueba()
+        finally:
+            os.environ.pop("GLOSSARY_STRICT_TITLES", None)
+    con_interruptor.__name__ = prueba.__name__
+    return con_interruptor
+
+
+def test_un_titulo_del_temario_solo_entra_si_una_frase_lo_define():
+    entradas = bb.extract_glossary_entries(_modulos(), True, max_entries=80, outline_data=_temario())
+    assert {e["term"] for e in entradas} == {"Microsoft 365 Copilot", "Microsoft Teams", "SharePoint"}
+
+
+@_titulos_como_antes
 def test_qa6_el_glosario_ya_no_tiene_encabezados_de_plantilla_y_llega_al_minimo():
     entradas = bb.extract_glossary_entries(_modulos(), True, max_entries=80, outline_data=_temario())
     terminos = [e["term"] for e in entradas]
@@ -97,6 +115,7 @@ def test_qa6_sin_temario_los_titulos_de_las_lecciones_dan_los_terminos():
     assert all(e["fuente"] == "leccion" for e in entradas)
 
 
+@_titulos_como_antes
 def test_los_terminos_de_respaldo_se_reparten_entre_modulos():
     entradas = bb.extract_glossary_entries(_modulos(), True, max_entries=80, outline_data=_temario())
     por_modulo = set()

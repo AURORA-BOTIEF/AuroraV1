@@ -3299,7 +3299,9 @@ class HTMLFirstGenerator:
                     heading_text.startswith('laboratory:') or
                     heading_text.startswith('laboratory ') or
                     'objetivo del laboratorio' in heading_text or
-                    'conclusión del laboratorio' in heading_text
+                    'conclusión del laboratorio' in heading_text or
+                    # The glossary slide already carries the lessons' key terms.
+                    heading_text.rstrip(':') in ('términos clave', 'key terms')
                 )
                 
                 if is_lab_section:
